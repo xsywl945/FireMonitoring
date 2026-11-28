@@ -8,10 +8,14 @@ import time
 from pathlib import Path
 
 import httpx
+from fire_monitoring_inference.analysis.rules import classify
+from fire_monitoring_inference.vision.deepseek import (
+    DeepSeekVisionReasoner,
+    PromptImage,
+    VlmEvidence,
+)
 
 from experiments.plotting import configure_font, require_file, save_figure, write_json
-from fire_monitoring_inference.analysis.rules import classify
-from fire_monitoring_inference.vision.qwen import PromptImage, QwenVisionReasoner, VlmEvidence
 
 LABELS = ("A", "B", "C", "D", "E", "F", "误报")
 WATER_HAZARD = {"B", "D", "E", "F"}
@@ -169,20 +173,20 @@ def _post(client: httpx.Client, url: str, key: str, body: dict) -> dict:
         response.raise_for_status()
         return response.json()
     except httpx.HTTPError as exc:
-        raise SystemExit(f"千问接口失败：{exc.__class__.__name__}") from None
+        raise SystemExit(f"视觉接口失败：{exc.__class__.__name__}") from None
 
 
 def _usage(payload: dict) -> tuple[int, int]:
     usage = payload.get("usage") or {}
     if "prompt_tokens" not in usage or "completion_tokens" not in usage:
-        raise SystemExit("千问响应没有 token 用量")
+        raise SystemExit("视觉响应没有 token 用量")
     return int(usage["prompt_tokens"]), int(usage["completion_tokens"])
 
 
 def score_live(manifest: list[dict], config_path: Path, root: Path, price: float | None) -> dict[str, list[dict]]:
     base_url, model, key = _llm_config(config_path)
     scored = {"direct": [], "evidence": []}
-    reasoner = QwenVisionReasoner(api_key=key, base_url=base_url, model=model)
+    reasoner = DeepSeekVisionReasoner(api_key=key, base_url=base_url, model=model)
     with httpx.Client(timeout=httpx.Timeout(25.0, connect=3.0)) as client:
         for row in manifest:
             image = root / row["path"]
@@ -195,7 +199,7 @@ def score_live(manifest: list[dict], config_path: Path, root: Path, price: float
                 {
                     "model": model,
                     "temperature": 0,
-                    "enable_thinking": False,
+                    "response_format": {"type": "json_object"},
                     "messages": [
                         {"role": "system", "content": DIRECT_PROMPT},
                         {
@@ -285,7 +289,7 @@ def main(argv: list[str] | None = None) -> None:
         fixtures = json.loads(require_file(args.fixtures).read_text(encoding="utf-8"))
         scored = score_fixtures(manifest, fixtures, args.price_per_million)
         data = "固定假响应"
-        note = "固定假响应，不是千问的真实评测结论。"
+        note = "固定假响应，不是在线模型的真实评测结论。"
     else:
         raise SystemExit("需要 --fixtures，或在本机加上 --live")
     summary = {name: _metrics(rows) for name, rows in scored.items()}

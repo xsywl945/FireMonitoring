@@ -1,4 +1,4 @@
 from .base import VisionReasoner
-from .qwen import QwenVisionReasoner
+from .deepseek import DeepSeekVisionReasoner
 
-__all__ = ["QwenVisionReasoner", "VisionReasoner"]
+__all__ = ["DeepSeekVisionReasoner", "VisionReasoner"]

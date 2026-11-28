@@ -52,7 +52,8 @@ class BlockingAnalyzer:
         self.release = threading.Event()
         self.calls: list[int] = []
 
-    def analyze(self, alert_id: int, frames, before=None, after=None) -> dict:
+    def analyze(self, alert_id: int, frames, before=None, after=None, geometry=None) -> dict:
+        del geometry
         self.calls.append(alert_id)
         self.started.set()
         if not self.release.wait(30):

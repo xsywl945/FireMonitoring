@@ -132,7 +132,7 @@ PYTHONPATH=apps/server/src:apps/inference/src \
 
 现场：从告警事件表或日志里整理成上面的表。采集、检测时间如果日志里没有，就不要估一个数填进去。
 
-## 千问评测
+## 视觉研判评测
 
 清单：
 
@@ -142,7 +142,7 @@ path,label,scene
 
 `scene` 可以省略，省略时按教室。`label` 为 A、B、C、D、E、F 或 `误报`。
 
-两种做法。直接询问让模型返回类别和灭火剂。证据加规则沿用 `fire-evidence-v4`，类别由 `classify` 和 `config/fire_rules.json` 决定。规则表目前没有从画面证据单独推出 C 类的条目，这类样本会记成类别错误。
+两种做法。直接询问走 Chat Completions 的 `json_object`，让模型返回类别和灭火剂。证据加规则使用现行 DeepSeek 研判客户端和 `fire-evidence-v4`，类别由 `classify` 和 `config/fire_rules.json` 决定。规则表目前没有从画面证据单独推出 C 类的条目，这类样本会记成类别错误。
 
 不安全建议指真实类别是 E、F、B、D 时仍建议用水或直流水。误报率的分母是标成误报的样本，漏报率的分母是其余样本。没有单价时费用是 null，不填一个市价。
 

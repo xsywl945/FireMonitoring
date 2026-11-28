@@ -100,6 +100,59 @@ def _footprints(
     return tracks
 
 
+def spread_document(
+    config,
+    *,
+    samples: list,
+    frames: list,
+    calibrations: dict,
+    combustibles: list,
+    localizer=None,
+) -> dict:
+    tracks = _footprints(
+        config,
+        frames,
+        calibrations,
+        _sample_dicts(samples),
+        localizer or localize,
+    )
+    if not tracks:
+        return {"status": "UNOBSERVABLE", "hits": []}
+    return analyze_spread(tracks, combustibles)
+
+
+def judgment_geometry(
+    config,
+    *,
+    position: dict | None,
+    samples: list,
+    frames: list,
+    calibrations: dict,
+    combustibles: list,
+    localizer=None,
+) -> dict:
+    estimated = isinstance(position, dict) and position.get("status") == "ESTIMATED"
+    if estimated and len(position["xyz"]) != 3:
+        raise ValueError("estimated position needs xyz")
+    return {
+        "status": "ESTIMATED" if estimated else "UNOBSERVABLE",
+        "xyz": list(position["xyz"]) if estimated else None,
+        "covariance": position.get("covariance") if estimated else None,
+        "support_camera_ids": []
+        if not isinstance(position, dict)
+        else list(position.get("support_camera_ids") or []),
+        "combustibles": list(combustibles),
+        "spread": spread_document(
+            config,
+            samples=samples,
+            frames=frames,
+            calibrations=calibrations,
+            combustibles=combustibles,
+            localizer=localizer,
+        ),
+    }
+
+
 def compose(
     config,
     *,
@@ -111,6 +164,7 @@ def compose(
     frames: list,
     calibrations: dict,
     combustibles: list,
+    spread: dict | None = None,
     localizer=None,
 ) -> dict:
     plain = _sample_dicts(samples)
@@ -120,14 +174,15 @@ def compose(
         calibrations=calibrations,
         sigma=config.localization.landmark_sigma_px,
     )
-    tracks = _footprints(
-        config,
-        frames,
-        calibrations,
-        plain,
-        localizer or localize,
-    )
-    spread = analyze_spread(tracks, combustibles) if tracks else None
+    if spread is None:
+        spread = spread_document(
+            config,
+            samples=samples,
+            frames=frames,
+            calibrations=calibrations,
+            combustibles=combustibles,
+            localizer=localizer,
+        )
     evidence = None if call is None else call.get("evidence")
     observed = None if evidence is None else evidence["scene_type"]
     document = assess(

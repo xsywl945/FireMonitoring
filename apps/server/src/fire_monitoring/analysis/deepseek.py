@@ -3,10 +3,10 @@ from __future__ import annotations
 import base64
 
 from fire_monitoring_inference.analysis.images import enlarge_crop
-from fire_monitoring_inference.vision.qwen import (
+from fire_monitoring_inference.vision.deepseek import (
     PROMPT_VERSION,
+    DeepSeekVisionReasoner,
     PromptImage,
-    QwenVisionReasoner,
 )
 
 from ..config import AppConfig
@@ -45,9 +45,9 @@ def prompt_images(
     return images
 
 
-class QwenAnalyzer:
+class DeepSeekAnalyzer:
     def __init__(self, config: AppConfig) -> None:
-        self._reasoner = QwenVisionReasoner(
+        self._reasoner = DeepSeekVisionReasoner(
             api_key=config.llm.api_key or None,
             base_url=config.llm.base_url,
             model=config.llm.model,
@@ -60,10 +60,12 @@ class QwenAnalyzer:
         frames: list,
         before: bytes | None,
         after: bytes | None,
+        geometry: dict | None = None,
     ) -> dict:
         call = self._reasoner.analyze(
             incident_id=alert_id,
             images=prompt_images(frames, before, after),
+            geometry=geometry,
         )
         return call.model_dump(by_alias=False)
 
@@ -71,7 +73,7 @@ class QwenAnalyzer:
 def disabled_call(model: str) -> dict:
     return {
         "status": "FAILED",
-        "provider": "dashscope",
+        "provider": "deepseek",
         "model": model,
         "prompt_version": PROMPT_VERSION,
         "evidence": None,

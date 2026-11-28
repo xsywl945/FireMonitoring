@@ -16,7 +16,10 @@ def test_example_config_loads_model_and_thresholds() -> None:
     assert config.model.thresholds.smoke == 0.35
     assert config.server.port == 8080
     assert config.sms.recipients == []
-    assert config.llm.base_url.startswith("https://dashscope.aliyuncs.com")
+    assert config.llm.enabled is False
+    assert config.llm.base_url == "https://api.deepseek.com"
+    assert config.llm.model == "deepseek-flash"
+    assert config.llm.api_key == ""
     assert config.pump.serial_port == ""
 
 

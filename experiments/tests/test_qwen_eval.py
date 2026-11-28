@@ -47,8 +47,8 @@ def test_live_missing_image_does_not_print_the_key(tmp_path: Path, capsys: pytes
         json.dumps(
             {
                 "llm": {
-                    "base_url": "https://example.invalid/v1",
-                    "model": "qwen3.7-plus",
+                    "base_url": "https://api.deepseek.com",
+                    "model": "deepseek-flash",
                     "api_key": key,
                 }
             }

@@ -26,9 +26,11 @@ EXAMPLE = Path(__file__).resolve().parents[3] / "config.example.json"
 class FakeAnalyzer:
     def __init__(self) -> None:
         self.calls = []
+        self.geometries = []
 
-    def analyze(self, alert_id: int, frames, before=None, after=None) -> dict:
+    def analyze(self, alert_id: int, frames, before=None, after=None, geometry=None) -> dict:
         self.calls.append((alert_id, [frame.jpeg for frame in frames], before, after))
+        self.geometries.append(geometry)
         return {
             "status": "SUCCEEDED",
             "provider": "fake",
@@ -245,6 +247,11 @@ def test_confirm_alert_saves_position_frames_analysis_sms_and_pump(tmp_path: Pat
     assert analysis["rules"]["water_prohibited"] is False
     assert analysis["texts"]["sms_level"] == "Ⅰ级"
     assert analyzer.calls[0][1] == [frame.jpeg for frame in frames]
+    assert analyzer.geometries[0]["status"] == "ESTIMATED"
+    assert analyzer.geometries[0]["xyz"] == [1.5, 2.5, 0.2]
+    assert analyzer.geometries[0]["covariance"][0][0] == 0.1
+    assert analyzer.geometries[0]["support_camera_ids"] == [1, 2]
+    assert analyzer.geometries[0]["spread"]["status"] == "UNOBSERVABLE"
     assert sender.sent == [
         (
             "13800000000",
@@ -276,8 +283,8 @@ def test_confirm_alert_saves_position_frames_analysis_sms_and_pump(tmp_path: Pat
 
 def test_qwen_class_e_makes_the_pump_refuse_water(tmp_path: Path) -> None:
     class ElectricalAnalyzer(FakeAnalyzer):
-        def analyze(self, alert_id: int, frames, before=None, after=None) -> dict:
-            result = super().analyze(alert_id, frames, before, after)
+        def analyze(self, alert_id: int, frames, before=None, after=None, geometry=None) -> dict:
+            result = super().analyze(alert_id, frames, before, after, geometry)
             result["evidence"]["energized_equipment"] = True
             result["evidence"]["suspected_cause"] = "electrical_short"
             result["evidence"]["burning_objects"] = [
