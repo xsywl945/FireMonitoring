@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "fire-monitoring-inference"
 version = "0.1.0"
-description = "Localization, temporal confirmation, pump protocol and Qwen client"
+description = "Localization, temporal confirmation, pump protocol and DeepSeek client"
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [

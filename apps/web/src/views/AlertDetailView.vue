@@ -240,7 +240,7 @@ onBeforeUnmount(() => {
     <div v-if="detail.floor_plan" class="panel">
       <div class="toolbar"><strong>平面图</strong></div>
       <FloorPlan :room-id="detail.room_id" :plan="detail.floor_plan" :position="detail.position" :shapes="shapes" />
-      <p>红线为当前范围，橙线为 30 秒外推，灰线为 60 秒外推，蓝线为可燃物区域。</p>
+      <p>红点是估计火根，淡红圈是水平面 1σ。红线为当前范围，橙线为 30 秒外推，灰线为 60 秒外推，蓝线为可燃物区域。无法定位时不画点。</p>
     </div>
     <div class="panel">
       <div class="toolbar">

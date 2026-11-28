@@ -30,14 +30,19 @@ def source_from_box(
     captured_at: datetime,
 ) -> SourceObservation:
     x1, y1, x2, y2 = bbox_xyxy
+    width = x2 - x1
+    height = y2 - y1
     if class_name == "fire":
+        # 各视角共同的火根在框底边，不是火焰柱中心。竖直不确定度只盖住底边附近。
         u, v = (x1 + x2) / 2, y2
+        sigma_u = max(width / 4, 1)
+        sigma_v = max(height / 12, 1)
     else:
         u, v = (x1 + x2) / 2, (y1 + y2) / 2
+        sigma_u = max(width / 4, 1)
+        sigma_v = max(height / 4, 1)
     u = min(max(u, 0), image_width - 1)
     v = min(max(v, 0), image_height - 1)
-    sigma_u = max((x2 - x1) / 4, 1)
-    sigma_v = max((y2 - y1) / 4, 1)
     reliability = min(max(confidence, 1e-3), 1 - 1e-3)
     return SourceObservation(
         camera_id=camera_id,

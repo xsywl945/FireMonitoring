@@ -14,7 +14,7 @@ flowchart LR
     API --> DB[MySQL]
     API --> OBJ[MinIO 关键帧与平面图]
     API --> SMS[阿里云短信]
-    API --> VLM[千问]
+    API --> VLM[DeepSeek]
     API --> PUMP[串口泵]
     PUMP --> ESP[ESP32]
 ```

@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .alerts.router import router as alerts_router
-from .analysis.qwen import QwenAnalyzer
+from .analysis.deepseek import DeepSeekAnalyzer
 from .auth.router import router as auth_router
 from .auth.security import seed_users
 from .calibration.router import router as calibration_router
@@ -57,7 +57,7 @@ def create_app(
 
     evidence = evidence if evidence is not None else MinioStore(config)
     if analyzer is None and config.llm.enabled:
-        analyzer = QwenAnalyzer(config)
+        analyzer = DeepSeekAnalyzer(config)
     sms = SmsService(config, sms_sender or AliyunSmsSender(config.sms))
     pump_started = False
     panel = None

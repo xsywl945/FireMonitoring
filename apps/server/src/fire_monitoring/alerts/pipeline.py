@@ -7,8 +7,8 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from ..analysis.compose import compose
-from ..analysis.qwen import disabled_call
+from ..analysis.compose import compose, judgment_geometry
+from ..analysis.deepseek import disabled_call
 from ..localization.observe import locate_position
 from ..models import Room
 from ..suppression.service import SuppressionService
@@ -70,7 +70,7 @@ class AlertPipeline:
         self.error: Exception | None = None
         self._inbox: queue.Queue = queue.Queue(maxsize=32)
         self._localize: queue.Queue = queue.Queue()
-        self._qwen: queue.Queue = queue.Queue()
+        self._vision: queue.Queue = queue.Queue()
         self._sms: queue.Queue = queue.Queue()
         self._pump: queue.Queue = queue.Queue()
         self._threads: list[threading.Thread] = []
@@ -79,7 +79,7 @@ class AlertPipeline:
         specs = [
             ("alert-coordinator", self._inbox, self._coordinate),
             ("alert-localize", self._localize, self._localize_job),
-            ("alert-qwen", self._qwen, self._analyze_job),
+            ("alert-vision", self._vision, self._analyze_job),
             ("alert-sms", self._sms, self._sms_job),
             ("alert-pump", self._pump, self._pump_job),
         ]
@@ -98,7 +98,7 @@ class AlertPipeline:
 
     def wait(self, timeout: float = 5) -> None:
         deadline = time.monotonic() + timeout
-        queues = [self._inbox, self._localize, self._qwen, self._sms, self._pump]
+        queues = [self._inbox, self._localize, self._vision, self._sms, self._pump]
         while time.monotonic() < deadline:
             if all(item.unfinished_tasks == 0 for item in queues):
                 return
@@ -107,7 +107,7 @@ class AlertPipeline:
 
     def stop(self) -> None:
         self._inbox.put(None)
-        for work in (self._localize, self._qwen, self._sms, self._pump):
+        for work in (self._localize, self._vision, self._sms, self._pump):
             work.put(None)
         for thread in self._threads:
             thread.join(timeout=5)
@@ -150,7 +150,7 @@ class AlertPipeline:
         latency_ms = (time.perf_counter() - job.confirmed_monotonic) * 1000
         logger.info("alert %s popup %.1f ms after confirmation", alert.id, latency_ms)
         self._localize.put(job)
-        self._qwen.put(job)
+        self._vision.put(job)
         self._sms.put(job)
         self._pump.put(job)
 
@@ -177,6 +177,25 @@ class AlertPipeline:
         try:
             if not job.position_ready.wait(30):
                 raise TimeoutError("localization did not finish within 30s")
+            session = self.session_factory()
+            try:
+                room = session.get(Room, job.room_id)
+                if room is None:
+                    raise RuntimeError(f"room {job.room_id} does not exist")
+                room_name = room.name
+                configured_scene = room.scene_type
+                combustibles = _combustibles(room)
+            finally:
+                session.close()
+            facts = judgment_geometry(
+                self.config,
+                position=job.position,
+                samples=job.samples,
+                frames=job.frames,
+                calibrations=job.calibrations,
+                combustibles=combustibles,
+                localizer=self.localizer,
+            )
             offline = self.analyzer is not None and getattr(self.analyzer, "serves_offline", False)
             if self.analyzer is not None and job.frames and (self.config.llm.enabled or offline):
                 call = self.analyzer.analyze(
@@ -184,24 +203,23 @@ class AlertPipeline:
                     job.frames,
                     job.before_jpeg,
                     job.after_jpeg,
+                    geometry=facts,
                 )
             else:
                 call = disabled_call(self.config.llm.model)
             session = self.session_factory()
             try:
-                room = session.get(Room, job.room_id)
-                if room is None:
-                    raise RuntimeError(f"room {job.room_id} does not exist")
                 job.analysis = compose(
                     self.config,
                     call=call,
-                    room_name=room.name,
-                    configured_scene=room.scene_type,
+                    room_name=room_name,
+                    configured_scene=configured_scene,
                     position=job.position,
                     samples=job.samples,
                     frames=job.frames,
                     calibrations=job.calibrations,
-                    combustibles=_combustibles(room),
+                    combustibles=combustibles,
+                    spread=facts["spread"],
                     localizer=self.localizer,
                 )
                 if job.before_jpeg is not None:
@@ -255,7 +273,7 @@ class AlertPipeline:
         require_vlm = self.pump.config.require_vlm
         if require_vlm:
             if not job.analysis_ready.wait(30):
-                raise TimeoutError("qwen did not finish within 30s")
+                raise TimeoutError("vision did not finish within 30s")
             analysis = job.analysis
         elif job.analysis_ready.is_set():
             analysis = job.analysis

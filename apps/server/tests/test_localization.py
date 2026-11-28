@@ -42,7 +42,8 @@ def test_source_pixel_covariance_and_reliability() -> None:
         captured_at=now,
     )
     assert fire.pixel == (30, 80)
-    assert fire.covariance_px2 == ((100, 0), (0, 225))
+    assert fire.pixel != (30, 50)
+    assert fire.covariance_px2 == ((100, 0), (0, 25))
     assert fire.reliability == 0.8
     assert smoke.pixel == (20, 10)
     assert smoke.reliability == 1 - 1e-3

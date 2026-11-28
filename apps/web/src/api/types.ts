@@ -47,6 +47,8 @@ export interface Calibration {
   landmarks: Landmark[]
   intrinsics_reprojection_error_px?: number | null
   extrinsics_reprojection_error_px?: number | null
+  extrinsics_source?: "markers" | "charuco" | null
+  board_placement?: { origin_m: number[]; yaw_deg: number } | null
   image_size?: number[] | null
   board?: string | null
 }

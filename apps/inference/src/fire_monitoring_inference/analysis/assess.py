@@ -52,7 +52,7 @@ def assess(
 ) -> dict:
     evidence = None
     status = "FAILED"
-    provider = "dashscope"
+    provider = "deepseek"
     model = ""
     prompt_version = PROMPT_VERSION
     error_code = "VLM_DISABLED"

@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, reactive, ref } from "vue"
 import { ElMessage, ElMessageBox } from "element-plus"
 import { api, currentRole } from "../api/client"
 import type { Camera, CameraHealth, DeviceFault } from "../api/types"
-import { calibrationStatus, faultLabels, formatTime, healthLabels, messageOf, px } from "../labels"
+import { calibrationStatus, extrinsicPx, faultLabels, formatTime, healthLabels, messageOf, px } from "../labels"
 
 const admin = currentRole() === "admin"
 const cameras = ref<Camera[]>([])
@@ -123,7 +123,7 @@ onBeforeUnmount(() => window.clearInterval(timer))
           <template v-if="row.calibration">
             {{ px(row.calibration.intrinsics_reprojection_error_px) }}
             /
-            {{ px(row.calibration.extrinsics_reprojection_error_px) }}
+            {{ extrinsicPx(row.calibration.extrinsics_reprojection_error_px) }}
           </template>
         </template>
       </el-table-column>

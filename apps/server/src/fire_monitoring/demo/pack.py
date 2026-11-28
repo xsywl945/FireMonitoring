@@ -26,7 +26,7 @@ def load_pack(path: str | Path) -> dict:
         if not (root / script["detections"]).is_file():
             raise RuntimeError(f"缺少检测框文件 {script['detections']}")
         if not (root / script["qwen"]).is_file():
-            raise RuntimeError(f"缺少千问缓存 {script['qwen']}")
+            raise RuntimeError(f"缺少研判缓存 {script['qwen']}")
     return manifest
 
 

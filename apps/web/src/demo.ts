@@ -122,7 +122,13 @@ export interface DemoStatus {
   alarm: string
   cameras: DemoCamera[]
   analysis: DemoAnalysis | null
-  position: { status: string; xyz?: number[] } | null
+  position: {
+    status: string
+    xyz?: number[]
+    covariance?: number[][]
+    condition_number?: number
+    support_camera_ids?: number[]
+  } | null
   events: DemoEvent[]
   scene: ScenePayload
   actuator: {

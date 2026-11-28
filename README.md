@@ -1,6 +1,6 @@
 # 火情监控
 
-教室火情检测、多路定位和告警研判。后端是 `apps/server` 的 FastAPI 服务。前端是 `apps/web` 的 Vue 3、TypeScript、Vite 和 Element Plus。时序确认、几何定位、千问客户端和 ESP32 水泵协议在 `apps/inference`，由后端在同一进程里调用。
+教室火情检测、多路定位和告警研判。后端是 `apps/server` 的 FastAPI 服务。前端是 `apps/web` 的 Vue 3、TypeScript、Vite 和 Element Plus。时序确认、几何定位、DeepSeek 视觉客户端和 ESP32 水泵协议在 `apps/inference`，由后端在同一进程里调用。
 
 实时画面进入 MediaMTX。浏览器使用 WebRTC（WHEP）播放。检测从 MediaMTX 的 RTSP 读流，不直接占用摄像头。USB 摄像头由 FFmpeg 推流，网络摄像头由 MediaMTX 拉 RTSP。
 
@@ -55,9 +55,9 @@ u = origin_px[0] + (X - origin_world_x) / meters_per_pixel
 v = origin_px[1] - (Y - origin_world_y) / meters_per_pixel
 ```
 
-每路一个采集线程，只保留最新帧，并按 2 fps 留 15 秒环形缓冲。告警后把该路缓冲里事件前 5 秒和后 10 秒存成 mp4，研判页可以播放。检测线程把到点的各路最新帧一批送进 YOLO，速度不超过该路 `target_fps`。检测线程只发出「已确认」事件。定位、千问、短信、水泵在各自的线程里处理。检测线程一旦抛错，进程退出，`/api/v1/health` 在退出前返回 503。画面是否冻结或模糊，与现场标定共用同一判断。
+每路一个采集线程，只保留最新帧，并按 2 fps 留 15 秒环形缓冲。告警后把该路缓冲里事件前 5 秒和后 10 秒存成 mp4，研判页可以播放。检测线程把到点的各路最新帧一批送进 YOLO，速度不超过该路 `target_fps`。检测线程只发出「已确认」事件。定位、视觉研判、短信、水泵在各自的线程里处理。检测线程一旦抛错，进程退出，`/api/v1/health` 在退出前返回 503。画面是否冻结或模糊，与现场标定共用同一判断。
 
-检测框变成定位观测的规则：火用框底边中点，烟用框中心。协方差取框宽、框高的四分之一作为标准差，写在对角线上。可靠度用置信度，并限制在 0.001 到 0.999，避免取 0 或 1。像素会限制在画面内。定位直接使用这些观测，不再把告警图片重新送进模型。至少 2 路同时有标定和窗口内观测才做几何定位，最多 4 路。返回 `ESTIMATED` 时告警写入 `xyz`、`covariance`、`condition_number` 和 `support_camera_ids`，平面图标出火点。不足 2 路或几何上不可观测时状态是 `UNOBSERVABLE`，告警、短信和水泵照常进行，平面图不标点。从确认到 WebSocket 弹出之间的毫秒数写在日志里，logger 名是 `fire_monitoring.alerts`。
+检测框变成定位观测的规则：火用框底边中点，当作各视角共同的火根，不是火焰框中心。火的水平标准差是框宽的四分之一，竖直标准差是框高的十二分之一，只盖住底边附近。烟用框中心，两个方向都是边长的四分之一。可靠度用置信度，并限制在 0.001 到 0.999，避免取 0 或 1。像素会限制在画面内。定位直接使用这些观测，不再把告警图片重新送进模型。相机位姿不保存，每次都用当前控制点重算，搬动三脚架后要重拍外参。至少 2 路同时有标定和窗口内观测才做几何定位，最多 4 路。返回 `ESTIMATED` 时告警写入 `xyz`、`covariance`、`condition_number` 和 `support_camera_ids`，平面图标出火根和水平 1σ 范围。不足 2 路或几何上不可观测时状态是 `UNOBSERVABLE`，告警、短信和水泵照常进行，平面图写明无法定位，不画点。从确认到 WebSocket 弹出之间的毫秒数写在日志里，logger 名是 `fire_monitoring.alerts`。
 
 ## config.json
 
@@ -92,7 +92,7 @@ MySQL 连接。`name`、`user`、`password` 要和 `compose.yaml` 里的库一�
 
 ### llm
 
-千问兼容接口。`enabled` 为 true 时，告警确认后在独立线程里把四路关键帧、火焰框放大图以及事件前后画面交给千问。提示词版本是 `fire-evidence-v4`。模型只返回燃烧物、疑似原因、带电设备、液体、油锅、金属粉末、人员、场景、烟和不确定项，不选择灭火剂。返回字段由本地模型校验，不合法就记为失败。研判页可以手动重跑。`pump.require_vlm` 为 true 时，水泵等到研判结果：看见火或烟才允许喷水，规则表禁止用水时拒绝喷水。`base_url`、`model`、`api_key` 是 DashScope 兼容模式的地址、模型名和密钥。超时 25 秒。规则表在 `config/fire_rules.json`。
+DeepSeek 官方接口。`enabled` 为 false 时不访问网络。为 true 时，告警确认后在独立线程里把四路关键帧、火焰框放大图、事件前后画面，以及已经算出的三维定位和蔓延事实交给模型。默认模型是 `deepseek-flash`，`base_url` 是 `https://api.deepseek.com`。图片用 base64 data URL。结构化输出走 Responses API 的 `text.format` `json_schema`，提示词版本是 `fire-evidence-v4`。模型只返回燃烧物、疑似原因、带电设备、液体、油锅、金属粉末、人员、场景、烟和不确定项，不选择灭火剂，也不另猜坐标。定位为 `UNOBSERVABLE` 时，提示词写明无法定位。返回字段由本地模型校验，不合法就记为失败。研判页可以手动重跑。`pump.require_vlm` 为 true 时，水泵等到研判结果：看见火或烟才允许喷水，规则表禁止用水时拒绝喷水。`api_key` 留空。超时 25 秒。规则表在 `config/fire_rules.json`。
 
 ### sms
 
@@ -130,7 +130,7 @@ MySQL 连接。`name`、`user`、`password` 要和 `compose.yaml` 里的库一�
 
 `enabled` 为 true 时必须填写 `serial_port` 和 `zone_id`。`zone_id` 是覆盖的教室 id，不是摄像头 id。灭火状态机进入喷射后发送 `FIRE_ACTUATOR_V2` 的 `RUN`，持续 `duration_ms` 毫秒。BOOT 强制喷水已删除。接线见 `docs/hardware/wiring.md`。
 
-喷水由灭火状态机在联锁通过、待喷结束后发送 `RUN`，不是告警一确认就发。`require_vlm` 为 false 时，用本地火焰确认：分数不低于 `local_min_confidence`，有效帧数不少于 `local_min_frames`。为 true 时还要求千问证据校验通过，并且看见火或烟；规则表禁止用水时不发 `RUN`。`max_evidence_age_seconds` 是从取证到发指令允许的最大延迟，超出则不启动。`cooldown_seconds` 是两次启动的最短间隔。`journal_path` 是命令记录的 SQLite 文件。监控页可以紧急停泵。
+喷水由灭火状态机在联锁通过、待喷结束后发送 `RUN`，不是告警一确认就发。`require_vlm` 为 false 时，用本地火焰确认：分数不低于 `local_min_confidence`，有效帧数不少于 `local_min_frames`。为 true 时还要求视觉研判校验通过，并且看见火或烟；规则表禁止用水时不发 `RUN`。`max_evidence_age_seconds` 是从取证到发指令允许的最大延迟，超出则不启动。`cooldown_seconds` 是两次启动的最短间隔。`journal_path` 是命令记录的 SQLite 文件。监控页可以紧急停泵。
 
 ### auth
 

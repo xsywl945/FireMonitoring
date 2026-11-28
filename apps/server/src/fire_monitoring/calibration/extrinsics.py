@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 from fire_monitoring_inference.multiview_geometry import calibrate
 
-from .spec import CONTROL_IDS, dictionary
+from .spec import CONTROL_IDS, charuco_board, dictionary
 
 
 def detect_control_points(image: np.ndarray) -> list[dict]:
@@ -27,6 +27,58 @@ def detect_control_points(image: np.ndarray) -> list[dict]:
         raise ValueError(f"只检测到 {len(found)} 个控制点，至少需要 4 个")
     found.sort(key=lambda item: item["marker_id"])
     return found
+
+
+def agreed_worlds(groups: list[list[dict]], tol_m: float = 0.001) -> dict[int, tuple[float, float, float]]:
+    buckets: dict[int, list[list[float]]] = {}
+    for landmarks in groups:
+        for item in landmarks:
+            marker_id = item.get("marker_id")
+            world = item.get("world_m")
+            if marker_id is None or world is None or len(world) != 3:
+                continue
+            if int(marker_id) >= 1000:
+                continue
+            buckets.setdefault(int(marker_id), []).append([float(axis) for axis in world])
+    agreed = {}
+    for marker_id, worlds in buckets.items():
+        base = worlds[0]
+        if any(max(abs(item[axis] - base[axis]) for axis in range(3)) > tol_m for item in worlds):
+            continue
+        agreed[marker_id] = (base[0], base[1], base[2])
+    return agreed
+
+
+def board_landmarks(
+    image: np.ndarray,
+    paper: str,
+    origin_m: tuple[float, float, float],
+    yaw_deg: float,
+) -> list[dict]:
+    gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    board = charuco_board(paper)
+    corners, ids, _marker_corners, _marker_ids = cv2.aruco.CharucoDetector(board).detectBoard(gray)
+    count = 0 if ids is None else len(ids)
+    if count < 6:
+        raise ValueError(f"标定板上只找到 {count} 个角点，至少需要 6 个")
+    local = np.asarray(board.getChessboardCorners(), dtype=float).reshape(-1, 3)
+    yaw = np.deg2rad(yaw_deg)
+    rotation = np.array(
+        [[np.cos(yaw), -np.sin(yaw), 0.0], [np.sin(yaw), np.cos(yaw), 0.0], [0.0, 0.0, 1.0]]
+    )
+    origin = np.asarray(origin_m, dtype=float)
+    landmarks = []
+    for corner_id, pixel in zip(ids.reshape(-1), corners.reshape(-1, 2), strict=True):
+        world = rotation @ local[int(corner_id)] + origin
+        landmarks.append(
+            {
+                "marker_id": 1000 + int(corner_id),
+                "world_m": [float(axis) for axis in world],
+                "pixel": [float(pixel[0]), float(pixel[1])],
+            }
+        )
+    landmarks.sort(key=lambda item: item["marker_id"])
+    return landmarks
 
 
 def landmarks_from_points(detections: list[dict], worlds: dict[int, tuple[float, float, float]]) -> list[dict]:
