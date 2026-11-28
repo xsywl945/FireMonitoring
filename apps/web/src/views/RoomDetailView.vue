@@ -5,7 +5,7 @@ import { ElMessage } from "element-plus"
 import FloorPlan from "../components/FloorPlan.vue"
 import { api, currentRole, download, fetchAuthorized } from "../api/client"
 import type { BoundCamera, Calibration, Camera, LiveState, Room } from "../api/types"
-import { calibrationStatus, healthLabels, messageOf, px } from "../labels"
+import { calibrationStatus, extrinsicPx, healthLabels, messageOf, px } from "../labels"
 
 interface HeldFrame {
   name: string
@@ -30,6 +30,7 @@ const allRooms = ref<Room[]>([])
 const slots = ref<(number | null)[]>([null, null, null, null])
 const selectedId = ref<number | null>(null)
 const paper = ref<"a4" | "a3">("a4")
+const boardPose = reactive({ x: 0, y: 0, z: 0, yaw: 0 })
 const intrinsicFrames = ref<HeldFrame[]>([])
 const extrinsicFrame = ref<HeldFrame | null>(null)
 const markers = ref<MarkerRow[]>([])
@@ -100,9 +101,21 @@ function clearFrames() {
 
 function openCalibration(cameraId: number) {
   selectedId.value = cameraId
-  const board = calibrationOf(cameraId)?.board
+  const calibration = calibrationOf(cameraId)
+  const board = calibration?.board
   if (board === "a4" || board === "a3") paper.value = board
+  const placement = calibration?.board_placement
+  boardPose.x = placement?.origin_m[0] ?? 0
+  boardPose.y = placement?.origin_m[1] ?? 0
+  boardPose.z = placement?.origin_m[2] ?? 0
+  boardPose.yaw = placement?.yaw_deg ?? 0
   clearFrames()
+}
+
+function sourceLabel(calibration: Calibration | null) {
+  if (!calibration || calibration.landmarks.length < 4) return ""
+  if (calibration.extrinsics_source === "charuco") return "便携板"
+  return "固定控制点"
 }
 
 async function saveBindings() {
@@ -186,17 +199,40 @@ async function detectMarkers() {
   body.set("file", extrinsicFrame.value.blob, extrinsicFrame.value.name)
   busy.value = true
   try {
-    const found = await api<{ markers: { marker_id: number; pixel: number[] }[] }>(
+    const found = await api<{ markers: { marker_id: number; pixel: number[]; world_m: number[] | null }[] }>(
       `/cameras/${selectedId.value}/calibration/detect`,
       { method: "POST", body },
     )
     markers.value = found.markers.map((item) => ({
       marker_id: item.marker_id,
       pixel: item.pixel,
-      x: null,
-      y: null,
-      z: null,
+      x: item.world_m ? item.world_m[0] : null,
+      y: item.world_m ? item.world_m[1] : null,
+      z: item.world_m ? item.world_m[2] : null,
     }))
+    const filled = markers.value.filter((item) => item.x !== null).length
+    if (filled) ElMessage.success(`已填入 ${filled} 个以前量过的坐标`)
+  } catch (error) {
+    ElMessage.error(messageOf(error))
+  } finally {
+    busy.value = false
+  }
+}
+
+async function saveBoard() {
+  if (selectedId.value === null || !extrinsicFrame.value) return
+  const body = new FormData()
+  body.set("paper", paper.value)
+  body.set("origin_x", String(boardPose.x))
+  body.set("origin_y", String(boardPose.y))
+  body.set("origin_z", String(boardPose.z))
+  body.set("yaw_deg", String(boardPose.yaw))
+  body.set("file", extrinsicFrame.value.blob, extrinsicFrame.value.name)
+  busy.value = true
+  try {
+    await api(`/cameras/${selectedId.value}/calibration/board`, { method: "POST", body })
+    ElMessage.success("外参已按这块板重算，板可以拿走")
+    await load()
   } catch (error) {
     ElMessage.error(messageOf(error))
   } finally {
@@ -349,8 +385,8 @@ onBeforeUnmount(() => {
         <el-table-column label="内参误差" width="120">
           <template #default="{ row }">{{ px(calibrationOf(row.camera_id)?.intrinsics_reprojection_error_px) }}</template>
         </el-table-column>
-        <el-table-column label="外参误差" width="120">
-          <template #default="{ row }">{{ px(calibrationOf(row.camera_id)?.extrinsics_reprojection_error_px) }}</template>
+        <el-table-column label="外参误差" width="160">
+          <template #default="{ row }">{{ extrinsicPx(calibrationOf(row.camera_id)?.extrinsics_reprojection_error_px) }}</template>
         </el-table-column>
         <el-table-column label="画面" width="110">
           <template #default="{ row }">{{ healthLabels[health[row.camera_id]] || "离线" }}</template>
@@ -364,8 +400,14 @@ onBeforeUnmount(() => {
       <div v-if="admin && selected" class="calibration-work">
         <div class="toolbar">
           <strong>{{ selected.name }}</strong>
-          <span>内参 {{ px(selected.calibration?.intrinsics_reprojection_error_px) }}，外参 {{ px(selected.calibration?.extrinsics_reprojection_error_px) }}</span>
+          <span>内参 {{ px(selected.calibration?.intrinsics_reprojection_error_px) }}，外参 {{ extrinsicPx(selected.calibration?.extrinsics_reprojection_error_px) }}</span>
+          <span v-if="sourceLabel(selected.calibration)">{{ sourceLabel(selected.calibration) }}</span>
         </div>
+        <ol class="steps">
+          <li>高度或三脚架一变，这一路的外参就作废。程序不保存相机位姿，每次定位都用当前画面里的控制点重算。</li>
+          <li>固定控制点留在教室里。重新抓一张，检测后会填入已经量过的米制坐标，不用再量。只给新编号填坐标，再保存外参。</li>
+          <li>便携板：平放在已知位置，填写板原点的教室坐标和绕竖直轴的角度。各路在板还在时各拍一张。保存后可以把板拿走。再搬摄像头时，把板放回能看见的位置再拍。</li>
+        </ol>
         <div class="downloads">
           <el-button @click="savePdf('charuco', 'a4')">下载 ChArUco A4</el-button>
           <el-button @click="savePdf('charuco', 'a3')">下载 ChArUco A3</el-button>
@@ -418,6 +460,17 @@ onBeforeUnmount(() => {
             </el-table-column>
           </el-table>
           <el-button v-if="markers.length" type="primary" style="margin-top: 12px" :disabled="busy" @click="saveExtrinsics">保存外参</el-button>
+        </div>
+        <div class="section">
+          <div class="toolbar"><strong>便携标定板</strong></div>
+          <p class="hint">用上面那张外参画面。板要平放。原点填棋盘外角，不是第一个内角。角度让板的横向对齐教室 X。打印选 100%，不要缩放。</p>
+          <div class="form-grid">
+            <el-form-item label="板原点 X（米）"><el-input-number v-model="boardPose.x" :controls="false" :step="0.01" /></el-form-item>
+            <el-form-item label="板原点 Y（米）"><el-input-number v-model="boardPose.y" :controls="false" :step="0.01" /></el-form-item>
+            <el-form-item label="板面 Z（米）"><el-input-number v-model="boardPose.z" :controls="false" :step="0.01" /></el-form-item>
+            <el-form-item label="绕竖直轴（度）"><el-input-number v-model="boardPose.yaw" :controls="false" :step="1" /></el-form-item>
+          </div>
+          <el-button type="primary" :disabled="busy || !extrinsicFrame" @click="saveBoard">用这块板重算外参</el-button>
         </div>
       </div>
     </div>
@@ -485,6 +538,19 @@ onBeforeUnmount(() => {
 
 .section {
   margin-top: 16px;
+}
+
+.steps {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: #344054;
+  font-size: 13px;
+}
+
+.hint {
+  margin: 0 0 8px;
+  color: #52606d;
+  font-size: 13px;
 }
 
 .thumbs {

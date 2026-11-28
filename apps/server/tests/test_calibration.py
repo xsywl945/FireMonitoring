@@ -9,6 +9,8 @@ import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 from fire_monitoring.calibration.extrinsics import (
+    agreed_worlds,
+    board_landmarks,
     detect_control_points,
     fit_extrinsics,
     landmarks_from_points,
@@ -272,6 +274,80 @@ def test_synthetic_markers_match_truth_and_recover_pose() -> None:
     assert np.linalg.norm(pose[3:] - truth[3:]) < 0.02
 
 
+def test_agreed_worlds_skip_conflicts_and_board_corners() -> None:
+    groups = [
+        [{"marker_id": 40, "world_m": [1.2, 0.3, 0.0], "pixel": [1, 1]}],
+        [{"marker_id": 40, "world_m": [1.2, 0.3004, 0.0], "pixel": [8, 8]}],
+        [{"marker_id": 41, "world_m": [2.0, 0.0, 1.0], "pixel": [3, 3]}],
+        [{"marker_id": 41, "world_m": [2.05, 0.0, 1.0], "pixel": [4, 4]}],
+        [{"marker_id": 1040, "world_m": [9, 9, 9], "pixel": [1, 1]}],
+    ]
+    assert agreed_worlds(groups) == {40: (1.2, 0.3, 0.0)}
+
+
+def test_portable_board_replaces_pixels_without_keeping_a_pose(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    admin = _auth(client)
+    created = client.post(
+        "/api/v1/cameras",
+        headers=admin,
+        json={
+            "name": "摄像头板",
+            "source_type": "USB",
+            "source_uri": "MF-200",
+            "stream_key": "board",
+            "target_fps": 15,
+        },
+    )
+    assert created.status_code == 200
+    camera_id = created.json()["id"]
+    images, _matrix, _distortion = _render_charuco_views()
+    saved = client.post(
+        f"/api/v1/cameras/{camera_id}/calibration/intrinsics",
+        headers=admin,
+        data={"paper": "a4"},
+        files=[("files", (f"{index}.png", _png(image), "image/png")) for index, image in enumerate(images)],
+    )
+    assert saved.status_code == 200, saved.text
+    intrinsics = saved.json()["calibration"]["intrinsics"]
+    distortion = saved.json()["calibration"]["distortion"]
+
+    def shoot(image: np.ndarray) -> dict:
+        response = client.post(
+            f"/api/v1/cameras/{camera_id}/calibration/board",
+            headers=admin,
+            data={"paper": "a4", "origin_x": "1.5", "origin_y": "2", "origin_z": "0.8", "yaw_deg": "0"},
+            files={"file": ("board.png", _png(image), "image/png")},
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()["calibration"]
+        assert "pose" not in body
+        assert body["extrinsics_source"] == "charuco"
+        assert body["board_placement"]["origin_m"] == [1.5, 2.0, 0.8]
+        assert body["extrinsics_reprojection_error_px"] < 2
+        return body
+
+    first = shoot(images[0])
+    second = shoot(images[4])
+    shared = {item["marker_id"]: item for item in first["landmarks"]}
+    moved = False
+    for item in second["landmarks"]:
+        previous = shared.get(item["marker_id"])
+        if previous is None:
+            continue
+        assert item["world_m"] == previous["world_m"]
+        assert abs(item["world_m"][2] - 0.8) < 1e-9
+        if item["pixel"] != previous["pixel"]:
+            moved = True
+    assert moved
+    rms_a, pose_a = fit_extrinsics(intrinsics, distortion, first["landmarks"], 2.0)
+    rms_b, pose_b = fit_extrinsics(intrinsics, distortion, second["landmarks"], 2.0)
+    assert rms_a < 2 and rms_b < 2
+    assert np.linalg.norm(pose_a[3:] - pose_b[3:]) > 0.01
+    direct = board_landmarks(images[0], "a4", (1.5, 2.0, 0.8), 0)
+    assert {item["marker_id"] for item in direct} == {item["marker_id"] for item in first["landmarks"]}
+
+
 def test_health_reports_frozen_before_blur() -> None:
     sharp = np.zeros((180, 240, 3), np.uint8)
     sharp[::8, :, :] = 255
@@ -378,6 +454,15 @@ def test_api_saves_intrinsics_then_extrinsics(tmp_path: Path) -> None:
         assert landmark["world_m"] == [float(axis) for axis in centers[landmark["marker_id"]]]
     listed = client.get("/api/v1/rooms", headers=admin)
     assert listed.json()[0]["cameras"][0]["calibrated"] is True
+    assert "pose" not in stored
+    again = client.post(
+        f"/api/v1/cameras/{camera_id}/calibration/detect",
+        headers=admin,
+        files={"file": ("scene.png", _png(scene), "image/png")},
+    )
+    assert again.status_code == 200, again.text
+    for item in again.json()["markers"]:
+        assert item["world_m"] == [float(axis) for axis in centers[item["marker_id"]]]
     sheets = client.get("/api/v1/calibration/boards/charuco?paper=a4", headers=admin)
     assert sheets.status_code == 200
     assert sheets.headers["content-type"] == "application/pdf"

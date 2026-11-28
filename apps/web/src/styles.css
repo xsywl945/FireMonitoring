@@ -244,6 +244,25 @@ body,
   margin: -6px 0 0 -6px;
   border-radius: 50%;
   background: #9f2d20;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.uncertainty {
+  fill: rgba(159, 45, 32, 0.18);
+  stroke: #9f2d20;
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.plan-note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #344054;
+}
+
+.plan-note.bad {
+  color: #b42318;
+  font-weight: 600;
 }
 
 .form-grid {

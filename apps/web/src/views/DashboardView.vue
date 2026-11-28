@@ -7,6 +7,7 @@ import ReplayPane from "../components/ReplayPane.vue"
 import TwinScene from "../components/TwinScene.vue"
 import type { DemoStatus } from "../demo"
 import { causeLabels, growthLabels, messageOf } from "../labels"
+import { ellipseFromPose } from "../planGeometry"
 
 const status = ref<DemoStatus | null>(null)
 const urls = ref<Record<number, string>>({})
@@ -116,11 +117,29 @@ function drawPlan() {
     ctx.fillRect(x - 3, y - 3, 6, 6)
   }
   if (scene.fire) {
+    const ring = ellipseFromPose(scene.fire.radii, scene.fire.axes)
+    if (ring && ring.length > 2) {
+      ctx.beginPath()
+      ring.forEach((item, index) => {
+        const [x, y] = point(scene.fire!.xyz[0] + item.dx, scene.fire!.xyz[1] + item.dy)
+        if (index === 0) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      })
+      ctx.closePath()
+      ctx.fillStyle = "rgba(212, 101, 47, 0.28)"
+      ctx.fill()
+      ctx.strokeStyle = "#d4652f"
+      ctx.stroke()
+    }
     const [x, y] = point(scene.fire.xyz[0], scene.fire.xyz[1])
     ctx.fillStyle = "#d4652f"
     ctx.beginPath()
     ctx.arc(x, y, 5, 0, Math.PI * 2)
     ctx.fill()
+  } else if (status.value?.position?.status === "UNOBSERVABLE") {
+    ctx.fillStyle = "#b42318"
+    ctx.font = "14px sans-serif"
+    ctx.fillText("无法定位", pad, 22)
   }
 }
 

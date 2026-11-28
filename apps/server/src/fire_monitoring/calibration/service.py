@@ -5,7 +5,12 @@ import json
 import cv2
 import numpy as np
 
-from .extrinsics import detect_control_points, fit_extrinsics, landmarks_from_points
+from .extrinsics import (
+    board_landmarks,
+    detect_control_points,
+    fit_extrinsics,
+    landmarks_from_points,
+)
 from .intrinsics import calibrate_charuco
 
 
@@ -50,7 +55,41 @@ def write_extrinsics(camera, image: np.ndarray, worlds: dict[int, tuple[float, f
     detections = detect_control_points(image)
     landmarks = landmarks_from_points(detections, worlds)
     rms, _pose = fit_extrinsics(document["intrinsics"], document["distortion"], landmarks, sigma)
+    document.pop("pose", None)
     document["landmarks"] = landmarks
     document["extrinsics_reprojection_error_px"] = rms
+    document["extrinsics_source"] = "markers"
+    document.pop("board_placement", None)
+    camera.calibration_json = json.dumps(document)
+    return document
+
+
+def write_board_extrinsics(
+    camera,
+    image: np.ndarray,
+    paper: str,
+    origin_m: tuple[float, float, float],
+    yaw_deg: float,
+    sigma: float,
+) -> dict:
+    if not camera.calibration_json:
+        raise ValueError("先做内参标定")
+    document = json.loads(camera.calibration_json)
+    if "intrinsics" not in document or "image_size" not in document:
+        raise ValueError("先做内参标定")
+    height, width = image.shape[:2]
+    stored = document["image_size"]
+    if stored != [width, height]:
+        raise ValueError(f"画面是 {width}x{height}，内参是 {stored[0]}x{stored[1]}")
+    landmarks = board_landmarks(image, paper, origin_m, yaw_deg)
+    rms, _pose = fit_extrinsics(document["intrinsics"], document["distortion"], landmarks, sigma)
+    document.pop("pose", None)
+    document["landmarks"] = landmarks
+    document["extrinsics_reprojection_error_px"] = rms
+    document["extrinsics_source"] = "charuco"
+    document["board_placement"] = {
+        "origin_m": [float(axis) for axis in origin_m],
+        "yaw_deg": float(yaw_deg),
+    }
     camera.calibration_json = json.dumps(document)
     return document

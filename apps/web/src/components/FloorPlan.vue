@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from "vue"
 import { fetchBlob } from "../api/client"
 import type { FloorPlan, Position } from "../api/types"
+import { covarianceEllipse } from "../planGeometry"
 
 export interface PlanShape {
   points: number[][]
@@ -26,6 +27,35 @@ const point = computed(() => {
   const xyz = props.position?.status === "ESTIMATED" ? props.position.xyz : undefined
   if (!xyz || !size.value.width) return null
   return toPercent(xyz[0], xyz[1])
+})
+
+const ellipse = computed(() => {
+  const position = props.position
+  if (position?.status !== "ESTIMATED" || !position.xyz || !position.covariance || !size.value.width) {
+    return ""
+  }
+  const ring = covarianceEllipse(position.covariance)
+  if (!ring) return ""
+  return ring
+    .map((item) => {
+      const placed = toPercent(position.xyz![0] + item.dx, position.xyz![1] + item.dy)
+      return `${placed.x},${placed.y}`
+    })
+    .join(" ")
+})
+
+const note = computed(() => {
+  const position = props.position
+  if (!position) return ""
+  if (position.status === "UNOBSERVABLE") return "无法定位，平面图上没有估计点"
+  if (position.status !== "ESTIMATED" || !position.xyz) return ""
+  const parts = [
+    `估计点 ${position.xyz.map((item) => item.toFixed(2)).join(", ")} m`,
+    "圈是水平 1σ",
+  ]
+  if (position.condition_number != null) parts.push(`条件数 ${position.condition_number.toFixed(1)}`)
+  if (position.support_camera_ids.length) parts.push(`支持摄像头 ${position.support_camera_ids.join("、")}`)
+  return parts.join(" · ")
 })
 
 const polygons = computed(() => {
@@ -94,7 +124,9 @@ onBeforeUnmount(() => {
           vector-effect="non-scaling-stroke"
         />
       </template>
+      <polygon v-if="ellipse" class="uncertainty" :points="ellipse" />
     </svg>
     <span v-if="point" class="mark" :style="{ left: `${point.x}%`, top: `${point.y}%` }" />
+    <p v-if="note" class="plan-note" :class="{ bad: position?.status === 'UNOBSERVABLE' }">{{ note }}</p>
   </div>
 </template>

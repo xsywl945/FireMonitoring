@@ -128,3 +128,9 @@ export function px(value: number | null | undefined) {
   if (value == null) return "—"
   return `${value.toFixed(3)} px`
 }
+
+export function extrinsicPx(value: number | null | undefined) {
+  const text = px(value)
+  if (value != null && value > 2) return `${text}，建议重拍`
+  return text
+}

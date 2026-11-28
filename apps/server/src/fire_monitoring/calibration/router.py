@@ -9,10 +9,15 @@ from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user, get_db, require_admin
 from ..cameras.router import CameraOut, camera_out
-from ..models import User
-from .extrinsics import detect_control_points
+from ..models import Camera, RoomCamera, User
+from .extrinsics import agreed_worlds, detect_control_points
 from .pdf import charuco_pdf, marker_pdf
-from .service import decode_image, write_extrinsics, write_intrinsics
+from .service import (
+    decode_image,
+    write_board_extrinsics,
+    write_extrinsics,
+    write_intrinsics,
+)
 
 router = APIRouter(tags=["calibration"])
 
@@ -20,6 +25,7 @@ router = APIRouter(tags=["calibration"])
 class DetectedMarker(BaseModel):
     marker_id: int
     pixel: tuple[float, float]
+    world_m: tuple[float, float, float] | None = None
 
 
 class DetectOut(BaseModel):
@@ -33,6 +39,24 @@ class ControlPointIn(BaseModel):
 
 def _value_error(exc: ValueError) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
+
+
+def _landmark_groups(session: Session, camera_id: int) -> list[list[dict]]:
+    room_ids = [
+        row.room_id
+        for row in session.query(RoomCamera).filter(RoomCamera.camera_id == camera_id)
+    ]
+    camera_ids = {camera_id}
+    if room_ids:
+        bound = session.query(RoomCamera).filter(RoomCamera.room_id.in_(room_ids)).all()
+        camera_ids.update(row.camera_id for row in bound)
+    groups = []
+    for item_id in sorted(camera_ids):
+        camera = session.get(Camera, item_id)
+        if camera is None or not camera.calibration_json:
+            continue
+        groups.append(json.loads(camera.calibration_json).get("landmarks") or [])
+    return groups
 
 
 def _pdf(name: str, payload: bytes) -> Response:
@@ -102,7 +126,16 @@ async def detect_markers(
         found = detect_control_points(image)
     except ValueError as exc:
         raise _value_error(exc) from exc
-    return DetectOut(markers=[DetectedMarker(**item) for item in found])
+    known = agreed_worlds(_landmark_groups(session, camera_id))
+    markers = [
+        DetectedMarker(
+            marker_id=item["marker_id"],
+            pixel=tuple(item["pixel"]),
+            world_m=known.get(item["marker_id"]),
+        )
+        for item in found
+    ]
+    return DetectOut(markers=markers)
 
 
 @router.post("/cameras/{camera_id}/calibration/extrinsics", response_model=CameraOut)
@@ -131,6 +164,39 @@ async def calibrate_extrinsics(
     sigma = request.app.state.config.localization.landmark_sigma_px
     try:
         write_extrinsics(camera, image, worlds, sigma)
+    except ValueError as exc:
+        raise _value_error(exc) from exc
+    session.commit()
+    return camera_out(camera)
+
+
+@router.post("/cameras/{camera_id}/calibration/board", response_model=CameraOut)
+async def calibrate_board(
+    camera_id: int,
+    request: Request,
+    paper: str = Form(),
+    origin_x: float = Form(),
+    origin_y: float = Form(),
+    origin_z: float = Form(),
+    yaw_deg: float = Form(0),
+    file: UploadFile = File(),
+    session: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+) -> CameraOut:
+    from ..cameras.router import _get_camera
+
+    camera = _get_camera(session, camera_id)
+    image = decode_image(await file.read())
+    sigma = request.app.state.config.localization.landmark_sigma_px
+    try:
+        write_board_extrinsics(
+            camera,
+            image,
+            paper,
+            (origin_x, origin_y, origin_z),
+            yaw_deg,
+            sigma,
+        )
     except ValueError as exc:
         raise _value_error(exc) from exc
     session.commit()
