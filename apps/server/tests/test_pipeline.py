@@ -464,31 +464,3 @@ def test_detection_failure_marks_health_down(tmp_path: Path) -> None:
         response = client.get("/api/v1/health")
         assert response.status_code == 503
         assert response.json()["detail"] == "detection stopped"
-
-
-def test_research_simulation_requires_position_and_successful_enabled_llm(monkeypatch) -> None:
-    config = _config()
-    pipeline = AlertPipeline(config, None, None, None, None, None, EventHub(), suppression=object())
-    job = ConfirmedJob(
-        room_id=3, alert_type="FIRE", started_at=datetime.now(UTC), sources=[],
-        calibrations={}, frames=[], pump_observations=[], confirmed_monotonic=0, alert_id=7,
-    )
-    job.position = {
-        "coordinate_frame": "research_board", "status": "ESTIMATED", "xyz": [1.0, 2.0, 0.1],
-    }
-    job.analysis = {"status": "SUCCEEDED"}
-    monkeypatch.setattr(
-        "fire_monitoring.alerts.pipeline.record_event",
-        lambda _session, **kwargs: kwargs,
-    )
-    assert pipeline._record_research_simulation(None, job) is None
-    config.research.simulate_response = True
-    assert pipeline._record_research_simulation(None, job)["detail"]["proposed"] is True
-    config.llm.enabled = False
-    assert pipeline._record_research_simulation(None, job)["detail"]["proposed"] is False
-    config.llm.enabled = True
-    job.analysis = {"status": "FAILED"}
-    assert pipeline._record_research_simulation(None, job)["detail"]["proposed"] is False
-    job.analysis = {"status": "SUCCEEDED"}
-    job.position["xyz"] = [1.0, 3.0, 0.1]
-    assert pipeline._record_research_simulation(None, job)["detail"]["proposed"] is False

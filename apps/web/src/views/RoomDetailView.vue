@@ -219,7 +219,7 @@ async function detectMarkers() {
   }
 }
 
-async function saveResearchBoard() {
+async function saveSharedBoard() {
   const roomId = id.value
   const body = new FormData()
   body.set("paper", paper.value)
@@ -479,9 +479,9 @@ onBeforeUnmount(() => {
           <el-button v-if="markers.length" type="primary" style="margin-top: 12px" :disabled="busy" @click="saveExtrinsics">保存外参</el-button>
         </div>
         <div v-if="!room.floor_plan" class="section">
-          <div class="toolbar"><strong>2.5 × 2.5 米科研场地</strong></div>
-          <p class="hint">四路先做内参。把同一块板平放在地面，以正读纸上标题时的棋盘左下外角为原点，X 向右、Y 向纸上方，均朝场内。四路都看清且板不移动，再一次保存四路外参，无需输入位置。标记板的摆放位置和方向供重标。</p>
-          <el-button type="primary" :disabled="busy || room.cameras.length !== 4" @click="saveResearchBoard">以定位板为原点标定四路</el-button>
+          <div class="toolbar"><strong>四摄共享定位板</strong></div>
+          <p class="hint">四路先做内参。把同一块板放在四路都能看到的位置。正读纸上标题时，棋盘左下外角为原点，X 向右、Y 向纸上方。若用于地面投影，板面应与地面平行。四路都看清且板不移动，再一次保存四路外参，无需输入位置。标记板的摆放位置和方向供重标。</p>
+          <el-button type="primary" :disabled="busy || room.cameras.length !== 4" @click="saveSharedBoard">以定位板为原点标定四路</el-button>
         </div>
         <div class="section">
           <div class="toolbar"><strong>便携标定板</strong></div>

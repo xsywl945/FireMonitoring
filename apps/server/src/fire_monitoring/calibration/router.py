@@ -212,14 +212,14 @@ def calibrate_room_board_origin(
     session: Session = Depends(get_db),
     _admin: User = Depends(require_admin),
 ) -> list[CameraOut]:
-    """Use one stationary floor board as the common metric coordinate frame."""
+    """Use one stationary board as the common metric coordinate frame."""
     room = session.get(Room, room_id)
     if room is None:
         raise HTTPException(status_code=404, detail="教室不存在")
     if request.app.state.config.pump.enabled:
-        raise HTTPException(status_code=409, detail="科研板坐标仅用于展示，请先关闭实体水泵")
+        raise HTTPException(status_code=409, detail="共享板坐标还未与实体水泵校准，请先关闭实体水泵")
     if room.floor_plan_json:
-        raise HTTPException(status_code=409, detail="板坐标系不能覆盖已有平面图，请使用单独的演示教室")
+        raise HTTPException(status_code=409, detail="板坐标系不能覆盖已有平面图，请使用单独的场地记录")
     bindings = (
         session.query(RoomCamera).filter(RoomCamera.room_id == room_id).order_by(RoomCamera.slot).all()
     )

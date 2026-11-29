@@ -138,8 +138,5 @@
     "pump_run": true,
     "detector": "replay"
   },
-  "research": {
-    "simulate_response": false
-  },
   "timezone": "Asia/Shanghai"
 }

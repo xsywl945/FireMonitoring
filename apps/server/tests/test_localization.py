@@ -296,3 +296,53 @@ def test_three_calibrated_views_are_sent_to_the_localizer(tmp_path) -> None:
     assert seen == [{1, 2, 3}]
     assert position["status"] == "ESTIMATED"
     assert position["xyz"] == [1, 2, 3]
+
+
+@pytest.mark.parametrize("target_height", [0.22, 1.08])
+def test_shared_board_triangulates_with_unequal_camera_heights(target_height: float) -> None:
+    import cv2
+    import numpy as np
+
+    from fire_monitoring.localization.observe import SourceObservation, locate_position
+
+    cameras = [(-2, -2, 1.1), (2.7, -2.1, 1.6), (2.6, 2.8, 2.1), (-2.4, 2.1, 1.35)]
+    target = np.array([0.52, 0.38, target_height])
+    board = np.array([[x, y, 0.0] for x in (0.0, 0.12, 0.24, 0.36) for y in (0.0, 0.10, 0.20)])
+    intrinsics = np.array([[800.0, 0, 640], [0, 800.0, 360], [0, 0, 1]])
+    distortion = np.zeros(5)
+    ok, encoded = cv2.imencode(".jpg", np.zeros((720, 1280, 3), np.uint8))
+    assert ok
+    frames, observations, calibrations = [], [], {}
+    now = datetime.now(UTC)
+
+    for cid, eye in enumerate(cameras, 1):
+        eye = np.array(eye)
+        forward = np.array([0.35, 0.30, 0.30]) - eye
+        forward = forward / np.linalg.norm(forward)
+        right = np.cross(forward, [0, 0, 1])
+        right = right / np.linalg.norm(right)
+        down = np.cross(forward, right)
+        rotation = np.array([right, down, forward])
+        rvec = cv2.Rodrigues(rotation)[0]
+        tvec = -rotation @ eye
+        pixels = cv2.projectPoints(board, rvec, tvec, intrinsics, distortion)[0].reshape(-1, 2)
+        sighting = cv2.projectPoints(target.reshape(1, 3), rvec, tvec, intrinsics, distortion)[0].reshape(2)
+        calibrations[cid] = {
+            "intrinsics": intrinsics.tolist(),
+            "distortion": distortion.tolist(),
+            "landmarks": [
+                {"world_m": point.tolist(), "pixel": pixel.tolist()}
+                for point, pixel in zip(board, pixels, strict=True)
+            ],
+            "coordinate_frame": "research_board",
+        }
+        frames.append(FrameShot(camera_id=cid, jpeg=encoded.tobytes(), captured_at=now, width=1280, height=720))
+        observations.append(SourceObservation(
+            camera_id=cid, class_name="fire", pixel=tuple(sighting), covariance_px2=((4.0, 0.0), (0.0, 4.0)),
+            reliability=0.9, captured_at=now, image_width=1280, image_height=720,
+        ))
+    result = locate_position(load_config(EXAMPLE), frames, calibrations, observations)
+    assert result["status"] == "ESTIMATED"
+    assert result["coordinate_frame"] == "research_board"
+    assert result["support_camera_ids"] == [1, 2, 3, 4]
+    assert result["xyz"] == pytest.approx(target, abs=0.02)

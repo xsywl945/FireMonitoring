@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { useRoute } from "vue-router"
 import { ElMessage } from "element-plus"
 import FloorPlan from "../components/FloorPlan.vue"
-import ResearchHeatmap from "../components/ResearchHeatmap.vue"
+import LivePositionMap from "../components/LivePositionMap.vue"
 import type { PlanShape } from "../components/FloorPlan.vue"
 import { api, download, fetchBlob } from "../api/client"
 import type { AlertDetail } from "../api/types"
@@ -239,8 +239,8 @@ onBeforeUnmount(() => {
       <p v-else>未研判</p>
     </div>
     <div v-if="detail.position?.coordinate_frame === 'research_board'" class="panel">
-      <div class="toolbar"><strong>2.5 × 2.5 米 · 四摄定位热图</strong></div>
-      <ResearchHeatmap :position="detail.position" />
+      <div class="toolbar"><strong>多摄融合定位图</strong></div>
+      <LivePositionMap :position="detail.position" :alert-type="detail.alert_type" />
     </div>
     <div v-else-if="detail.floor_plan" class="panel">
       <div class="toolbar"><strong>平面图</strong></div>

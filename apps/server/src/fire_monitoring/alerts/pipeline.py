@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import math
 import queue
 import threading
 import time
@@ -13,7 +12,7 @@ from ..analysis.deepseek import disabled_call
 from ..localization.observe import locate_position
 from ..models import Room
 from ..suppression.service import SuppressionService
-from .service import notify_room, record_alert, record_event, write_analysis, write_position
+from .service import notify_room, record_alert, write_analysis, write_position
 
 logger = logging.getLogger("fire_monitoring.alerts")
 
@@ -241,38 +240,11 @@ class AlertPipeline:
                     job.analysis["cache_note"] = call["cache_note"]
                     job.analysis["synthetic_response"] = bool(call.get("synthetic"))
                 payload = write_analysis(session, job.alert_id, job.analysis)
-                simulated = self._record_research_simulation(session, job)
-                if simulated:
-                    session.commit()
             finally:
                 session.close()
             self.events.publish(payload)
-            if simulated:
-                self.events.publish(simulated)
         finally:
             job.analysis_ready.set()
-
-    def _record_research_simulation(self, session, job: ConfirmedJob) -> dict | None:
-        position = job.position or {}
-        if not self.config.research.simulate_response or position.get("coordinate_frame") != "research_board":
-            return None
-        xyz = position.get("xyz") or []
-        valid_point = (
-            position.get("status") == "ESTIMATED" and len(xyz) == 3
-            and all(math.isfinite(item) for item in xyz)
-            and all(0 <= item <= 2.5 for item in xyz[:2])
-        )
-        valid_review = self.config.llm.enabled and (job.analysis or {}).get("status") == "SUCCEEDED"
-        proposed = valid_point and valid_review and job.alert_type == "FIRE"
-        return record_event(
-            session, room_id=job.room_id, alert_id=job.alert_id, kind="RESEARCH_SIMULATION",
-            detail={
-                "phase": "仅软件模拟",
-                "message": "已演示研判后的联动请求；未连接执行器" if proposed
-                           else "未演示联动：需要场内有效明火定位和成功研判",
-                "proposed": proposed,
-            },
-        )
 
     def _sms_job(self, job: ConfirmedJob) -> None:
         # An initial notice must not wait for optional analysis or prescribe a response.
