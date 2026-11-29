@@ -361,7 +361,7 @@ def test_qwen_class_e_makes_the_pump_refuse_water(tmp_path: Path) -> None:
     pump.close()
 
 
-def test_disabled_sms_and_llm_are_not_called(tmp_path: Path) -> None:
+def test_smoke_alert_skips_position_and_respects_disabled_sms_and_llm(tmp_path: Path) -> None:
     factory = _factory(tmp_path)
     session = factory()
     session.add(Room(name="102", scene_type="laboratory", created_at=utc_now()))
@@ -402,9 +402,11 @@ def test_disabled_sms_and_llm_are_not_called(tmp_path: Path) -> None:
     assert called == []
     assert analyzer.calls == []
     assert sender.sent == []
-    position = json.loads(session.query(Alert).one().position_json)
-    assert position == {"status": "UNOBSERVABLE", "support_camera_ids": []}
-    assert "xyz" not in position
+    saved = session.query(Alert).one()
+    assert saved.alert_type == "SMOKE"
+    assert saved.position_json is None
+    assert "CONFIRMED" in {event.kind for event in session.query(AlertEvent)}
+    assert "LOCALIZED" not in {event.kind for event in session.query(AlertEvent)}
 
 
 def test_aliyun_sender_posts_template_and_raises_on_failure() -> None:

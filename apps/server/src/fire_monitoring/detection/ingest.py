@@ -54,6 +54,7 @@ class DetectionState:
     observations: dict[tuple[int, str], list[SourceObservation]] = field(default_factory=dict)
     frames: dict[int, FrameShot] = field(default_factory=dict)
     episode_open: dict[int, bool] = field(default_factory=dict)
+    episode_fire_alerted: set[int] = field(default_factory=set)
     latest: dict[tuple[int, int, str], object] = field(default_factory=dict)
     samples: dict[int, list[FireSample]] = field(default_factory=dict)
     quiet_jpeg: dict[int, bytes] = field(default_factory=dict)
@@ -133,21 +134,22 @@ def consume_frame(
             confidence = strongest.confidence
             x1, y1, x2, y2 = strongest.bbox_xyxy
             area = ((x2 - x1) * (y2 - y1)) / (width * height)
-            observation = source_from_box(
-                camera_id=camera_id,
-                class_name=class_name,
-                bbox_xyxy=strongest.bbox_xyxy,
-                confidence=strongest.confidence,
-                image_width=width,
-                image_height=height,
-                captured_at=timestamp,
-            )
-            bucket = state.observations.setdefault((room_id, class_name), [])
-            bucket.append(observation)
-            cutoff = timestamp - timedelta(milliseconds=config.localization.window_ms)
-            state.observations[(room_id, class_name)] = [
-                item for item in bucket if item.captured_at >= cutoff
-            ]
+            if class_name == "fire":
+                observation = source_from_box(
+                    camera_id=camera_id,
+                    class_name=class_name,
+                    bbox_xyxy=strongest.bbox_xyxy,
+                    confidence=strongest.confidence,
+                    image_width=width,
+                    image_height=height,
+                    captured_at=timestamp,
+                )
+                bucket = state.observations.setdefault((room_id, class_name), [])
+                bucket.append(observation)
+                cutoff = timestamp - timedelta(milliseconds=config.localization.window_ms)
+                state.observations[(room_id, class_name)] = [
+                    item for item in bucket if item.captured_at >= cutoff
+                ]
         evidence = tracker.update(timestamp=timestamp, confidence=confidence, bbox_area=area)
         if evidence is None:
             state.latest.pop(tracker_key, None)
@@ -163,9 +165,13 @@ def consume_frame(
     if not just_confirmed:
         if state.episode_open.get(room_id) and not _room_active(state, room_id):
             state.episode_open[room_id] = False
+            state.episode_fire_alerted.discard(room_id)
         if not state.episode_open.get(room_id):
             state.quiet_jpeg[room_id] = jpeg
-    elif not state.episode_open.get(room_id):
+    elif not state.episode_open.get(room_id) or (
+        "fire" in confirmed_evidence and room_id not in state.episode_fire_alerted
+    ):
+        # A smoke-only notification must not suppress the first confirmed flame.
         fire_on = _class_confirmed(state, room_id, "fire")
         smoke_on = _class_confirmed(state, room_id, "smoke")
         if fire_on and smoke_on:
@@ -178,13 +184,13 @@ def consume_frame(
             alert_type = "SMOKE"
             locate_class = "smoke"
         sources = latest_in_window(
-            state.observations.get((room_id, locate_class), []),
+            state.observations.get((room_id, "fire"), []),
             timestamp,
             config.localization.window_ms,
-        )
+        ) if fire_on else []
         pump_observations = []
-        for bound_id in bound_camera_ids:
-            evidence = state.latest.get((room_id, bound_id, locate_class))
+        for bound_id in bound_camera_ids if fire_on else ():
+            evidence = state.latest.get((room_id, bound_id, "fire"))
             if evidence is None or evidence.state not in {TemporalState.SUSPECT, TemporalState.CONFIRMED}:
                 continue
             pump_observations.append(
@@ -208,10 +214,12 @@ def consume_frame(
                 pump_observations=pump_observations,
                 before_jpeg=state.quiet_jpeg.get(room_id),
                 after_jpeg=jpeg,
-                samples=list(state.samples.get(room_id, [])),
+                samples=list(state.samples.get(room_id, [])) if fire_on else [],
             )
         )
         state.episode_open[room_id] = True
+        if fire_on:
+            state.episode_fire_alerted.add(room_id)
 
     return {
         "online": True,

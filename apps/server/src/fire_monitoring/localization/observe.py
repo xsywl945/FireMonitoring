@@ -123,7 +123,7 @@ def locate_position(config, frames, calibrations, sources, localizer=None) -> di
         if any(frame.camera_id == camera_id for frame in frames)
         and len(calibration["landmarks"]) >= 4
     }
-    observed = [item for item in sources if item.camera_id in ready]
+    observed = [item for item in sources if item.camera_id in ready and item.class_name == "fire"]
     coordinate_frames = {item.get("coordinate_frame") for item in ready.values()}
     if len(coordinate_frames) > 1:
         # Never intersect rays from image calibrations anchored in different frames.
@@ -138,6 +138,6 @@ def locate_position(config, frames, calibrations, sources, localizer=None) -> di
             config.localization.landmark_sigma_px,
             frames,
             ready,
-            sources,
+            observed,
         )
         return {**run(manifest), **frame}

@@ -44,7 +44,7 @@ def _fire_alert(app):
     session = app.state.session_factory()
     try:
         alerts = session.query(Alert).order_by(Alert.id).all()
-        fire = [item for item in alerts if item.alert_type == "FIRE"]
+        fire = [item for item in alerts if item.alert_type in {"FIRE", "FIRE_AND_SMOKE"}]
         assert len(fire) == 1
         return fire[0], json.loads(fire[0].analysis_json), json.loads(fire[0].position_json)
     finally:
@@ -65,7 +65,8 @@ def test_three_scripts_follow_the_live_pipeline(tmp_path: Path) -> None:
     try:
         full = _run(app, "full")
         kinds = _kinds(full)
-        order = ["SUP_SUSPECTED", "SUP_CONFIRMED", "SUP_AIM", "SUP_PENDING", "SUP_SPRAY", "SUP_REVIEW", "SUP_OUT"]
+        assert "SUP_SUSPECTED" not in kinds  # Smoke-only must not start suppression.
+        order = ["SUP_CONFIRMED", "SUP_AIM", "SUP_PENDING", "SUP_SPRAY", "SUP_REVIEW", "SUP_OUT"]
         positions = [kinds.index(kind) for kind in order]
         assert positions == sorted(positions)
         _alert, analysis, position = _fire_alert(app)
@@ -78,13 +79,15 @@ def test_three_scripts_follow_the_live_pipeline(tmp_path: Path) -> None:
         assert analysis["cached"] is True
         assert analysis["synthetic_response"] is True
         assert "手写" in analysis["cache_note"]
-        assert analysis["growth"]["mode"] == "heat_release"
+        # The first confirmed flame is recorded immediately, before a growth history exists.
+        assert analysis["growth"]["mode"] == "insufficient"
         assert full["pump_run"] is True
         assert app.state.demo.pump.transport.device.running is False
 
         electrical = _run(app, "electrical")
         ekinds = _kinds(electrical)
-        assert "SUP_SUSPECTED" in ekinds
+        assert "SUP_SUSPECTED" not in ekinds
+        assert "SUP_CONFIRMED" in ekinds
         assert "SUP_SPRAY" not in ekinds
         assert electrical["block"] == "WATER_PROHIBITED"
         _alert, analysis, position = _fire_alert(app)

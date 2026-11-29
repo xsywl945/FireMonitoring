@@ -156,6 +156,8 @@ class AlertPipeline:
 
     def _localize_job(self, job: ConfirmedJob) -> None:
         try:
+            if job.alert_type == "SMOKE":
+                return
             position = locate_position(
                 self.config,
                 job.frames,
@@ -267,7 +269,7 @@ class AlertPipeline:
             self.events.publish(payload)
 
     def _pump_job(self, job: ConfirmedJob) -> None:
-        if self.pump is None or not job.pump_observations:
+        if job.alert_type == "SMOKE" or self.pump is None or not job.pump_observations:
             return
         if any(item.get("coordinate_frame") == "research_board" for item in job.calibrations.values()):
             # Never send a research-board observation to an actuator, even when localization fails.

@@ -91,7 +91,7 @@ def build_alert_pdf(session: Session, evidence, alert: Alert) -> bytes:
     room = session.get(Room, alert.room_id)
     room_name = room.name if room is not None else ""
     analysis = json.loads(alert.analysis_json) if alert.analysis_json else None
-    position = json.loads(alert.position_json) if alert.position_json else None
+    position = json.loads(alert.position_json) if alert.position_json and alert.alert_type != "SMOKE" else None
     story: list = [
         Paragraph(f"火情告警报告 {alert.id}", title),
         _table(
@@ -130,7 +130,7 @@ def build_alert_pdf(session: Session, evidence, alert: Alert) -> bytes:
     else:
         story.append(Paragraph("无关键帧", body))
     story.append(Paragraph("平面图", heading))
-    plan = _plan_image(evidence, room, position, analysis)
+    plan = _plan_image(evidence, room, position, analysis if alert.alert_type != "SMOKE" else None)
     if plan is None:
         story.append(Paragraph("未上传平面图", body))
     else:

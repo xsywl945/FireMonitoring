@@ -227,7 +227,7 @@ async function saveSharedBoard() {
   try {
     await api(`/rooms/${roomId}/calibration/board-origin`, { method: "POST", body })
     if (id.value !== roomId) return
-    ElMessage.success("已保存四路外参。标记板的位置和方向，移动相机后放回同处重标")
+    ElMessage.success("四路外参已保存，定位板可拿走。相机搬动后再取板重标")
     await load()
   } catch (error) {
     ElMessage.error(messageOf(error))
@@ -480,7 +480,7 @@ onBeforeUnmount(() => {
         </div>
         <div v-if="!room.floor_plan" class="section">
           <div class="toolbar"><strong>四摄共享定位板</strong></div>
-          <p class="hint">四路先做内参。把同一块板放在四路都能看到的位置。正读纸上标题时，棋盘左下外角为原点，X 向右、Y 向纸上方。若用于地面投影，板面应与地面平行。四路都看清且板不移动，再一次保存四路外参，无需输入位置。标记板的摆放位置和方向供重标。</p>
+          <p class="hint">四路先做内参。把同一块板放在四路都能看到的位置。正读纸上标题时，棋盘左下外角为原点，X 向右、Y 向纸上方。若用于地面投影，板面应与地面平行。四路都看清且板不移动，再一次保存四路外参，无需输入位置。成功后可拿走板。用胶带记下原点和 X 轴方向，供搬机后恢复同一坐标。</p>
           <el-button type="primary" :disabled="busy || room.cameras.length !== 4" @click="saveSharedBoard">以定位板为原点标定四路</el-button>
         </div>
         <div class="section">

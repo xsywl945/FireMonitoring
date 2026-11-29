@@ -146,7 +146,8 @@ onBeforeUnmount(() => {
       <div>{{ formatTime(detail.started_at) }}</div>
       <div>处置状态：{{ alertStatusLabels[detail.status] || detail.status }}</div>
       <div v-if="analysis">等级 {{ analysis.level.grade }}</div>
-      <div v-if="detail.position?.status === 'ESTIMATED' && detail.position.xyz">
+      <div v-if="detail.alert_type === 'SMOKE'">仅烟雾告警，不做火源定位</div>
+      <div v-else-if="detail.position?.status === 'ESTIMATED' && detail.position.xyz">
         已定位 {{ detail.position.xyz.map((item) => item.toFixed(2)).join(", ") }}
         ，条件数 {{ detail.position.condition_number }}
         ，支撑摄像头 {{ detail.position.support_camera_ids.join("、") }}
@@ -240,9 +241,9 @@ onBeforeUnmount(() => {
     </div>
     <div v-if="detail.position?.coordinate_frame === 'research_board'" class="panel">
       <div class="toolbar"><strong>多摄融合定位图</strong></div>
-      <LivePositionMap :position="detail.position" :alert-type="detail.alert_type" />
+      <LivePositionMap :position="detail.position" />
     </div>
-    <div v-else-if="detail.floor_plan" class="panel">
+    <div v-else-if="detail.alert_type !== 'SMOKE' && detail.floor_plan" class="panel">
       <div class="toolbar"><strong>平面图</strong></div>
       <FloorPlan :room-id="detail.room_id" :plan="detail.floor_plan" :position="detail.position" :shapes="shapes" />
       <p>红点是估计火根，淡红圈是水平面 1σ。红线为当前范围，橙线为 30 秒外推，灰线为 60 秒外推，蓝线为可燃物区域。无法定位时不画点。</p>

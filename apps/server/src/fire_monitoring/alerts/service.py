@@ -226,7 +226,7 @@ def rerun_analysis(session: Session, alert: Alert, evidence, analyzer, config, l
         )
     before = evidence.get(inputs["before_key"])[0] if inputs.get("before_key") else None
     after = evidence.get(inputs["after_key"])[0] if inputs.get("after_key") else None
-    position = json.loads(alert.position_json) if alert.position_json else None
+    position = json.loads(alert.position_json) if alert.position_json and alert.alert_type != "SMOKE" else None
     calibrations = {}
     for frame in stored:
         camera = session.get(Camera, frame.camera_id)
@@ -235,7 +235,7 @@ def rerun_analysis(session: Session, alert: Alert, evidence, analyzer, config, l
     combustibles = []
     if room.floor_plan_json:
         combustibles = json.loads(room.floor_plan_json).get("combustibles", [])
-    replay = samples_from_inputs(inputs.get("samples", []))
+    replay = [] if alert.alert_type == "SMOKE" else samples_from_inputs(inputs.get("samples", []))
     facts = judgment_geometry(
         config,
         position=position,

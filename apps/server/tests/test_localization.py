@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -299,7 +300,7 @@ def test_three_calibrated_views_are_sent_to_the_localizer(tmp_path) -> None:
 
 
 @pytest.mark.parametrize("target_height", [0.22, 1.08])
-def test_shared_board_triangulates_with_unequal_camera_heights(target_height: float) -> None:
+def test_saved_shared_board_calibration_localizes_without_board_in_frames(target_height: float) -> None:
     import cv2
     import numpy as np
 
@@ -341,8 +342,65 @@ def test_shared_board_triangulates_with_unequal_camera_heights(target_height: fl
             camera_id=cid, class_name="fire", pixel=tuple(sighting), covariance_px2=((4.0, 0.0), (0.0, 4.0)),
             reliability=0.9, captured_at=now, image_width=1280, image_height=720,
         ))
-    result = locate_position(load_config(EXAMPLE), frames, calibrations, observations)
+    saved = {cid: json.loads(json.dumps(calibration)) for cid, calibration in calibrations.items()}
+    result = locate_position(load_config(EXAMPLE), frames, saved, observations)
     assert result["status"] == "ESTIMATED"
     assert result["coordinate_frame"] == "research_board"
     assert result["support_camera_ids"] == [1, 2, 3, 4]
     assert result["xyz"] == pytest.approx(target, abs=0.02)
+
+
+
+def test_smoke_does_not_localize_or_hide_later_fire_in_same_episode() -> None:
+    config = load_config(EXAMPLE)
+    config.temporal.n = 2
+    config.temporal.m = 3
+    config.temporal.candidate_n = 1
+    config.localization.window_ms = 1000
+    state = DetectionState()
+    start = datetime(2026, 11, 10, tzinfo=UTC)
+    smoke = DetectionHit("smoke", 0.95, (10, 10, 30, 50))
+    fire = DetectionHit("fire", 0.90, (20, 25, 60, 80))
+    drafts = []
+
+    def push(camera: int, at_ms: int, detections: list[DetectionHit]):
+        return consume_frame(
+            room_id=7, camera_id=camera, bound_camera_ids=[1, 2],
+            detections=detections, jpeg=b"fixture", width=100, height=100,
+            timestamp=start + timedelta(milliseconds=at_ms), state=state,
+            config=config, on_alert=drafts.append,
+        )
+
+    push(1, 0, [smoke])
+    live = push(1, 100, [smoke])
+    assert live["states"]["smoke"] == "CONFIRMED"
+    assert len(drafts) == 1 and drafts[0].alert_type == "SMOKE"
+    assert drafts[0].sources == drafts[0].pump_observations == drafts[0].samples == []
+
+    push(1, 200, [smoke, fire])
+    push(2, 210, [fire])
+    push(1, 300, [smoke, fire])
+    push(2, 310, [fire])
+    assert [draft.alert_type for draft in drafts] == ["SMOKE", "FIRE_AND_SMOKE"]
+    assert {source.camera_id for source in drafts[1].sources} == {1, 2}
+    assert {source.class_name for source in drafts[1].sources} == {"fire"}
+
+
+def test_geometry_does_not_accept_smoke_rays() -> None:
+    from fire_monitoring.localization.observe import locate_position
+
+    now = datetime(2026, 11, 10, tzinfo=UTC)
+    frames = [FrameShot(camera_id=cid, jpeg=b"unused", captured_at=now, width=100, height=100)
+              for cid in (1, 2)]
+    sources = [
+        source_from_box(camera_id=cid, class_name=cls, bbox_xyxy=(20, 5, 40, 40), confidence=0.9,
+                        image_width=100, image_height=100, captured_at=now)
+        for cid, cls in ((1, "fire"), (2, "smoke"))
+    ]
+
+    def unexpected(_manifest):
+        pytest.fail("one flame ray plus one smoke ray must never be triangulated")
+
+    result = locate_position(load_config(EXAMPLE), frames, {1: _calibration(), 2: _calibration()},
+                             sources, localizer=unexpected)
+    assert result == {"status": "UNOBSERVABLE", "support_camera_ids": []}

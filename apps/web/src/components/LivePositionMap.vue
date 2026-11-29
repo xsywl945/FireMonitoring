@@ -3,9 +3,8 @@ import { computed } from "vue"
 import type { Position } from "../api/types"
 import { covarianceEllipse, fitMetricGrid } from "../planGeometry"
 
-const props = defineProps<{ position: Position; alertType: string }>()
+const props = defineProps<{ position: Position }>()
 const pixels = 250
-const smoke = computed(() => props.alertType === "SMOKE")
 const location = computed(() => {
   if (props.position.status !== "ESTIMATED") return null
   const [x, y] = props.position.xyz ?? []
@@ -39,10 +38,10 @@ const formatTick = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 })
       <line v-for="tick in grid.yTicks" :key="tick" x1="0" x2="250" :y1="toY(tick)" :y2="toY(tick)"
         stroke="#b3bfcc" stroke-width="0.6" />
       <polygon v-for="(ring, index) in polygons" :key="index" :points="ring"
-        :fill="smoke ? '#52759b' : '#e34122'" opacity="0.22" />
+        fill="#e34122" opacity="0.22" />
       <circle :cx="toX(0)" :cy="toY(0)" r="2.5" fill="#344454" />
       <circle v-if="location" :cx="toX(location.x)" :cy="toY(location.y)" r="3"
-        :fill="smoke ? '#244e7d' : '#9d2015'" />
+        fill="#9d2015" />
       <g font-size="8" fill="#344454">
         <text v-for="tick in grid.xTicks" :key="tick" :x="toX(tick)" y="263"
           text-anchor="middle">{{ formatTick.format(tick) }}</text>
@@ -52,7 +51,7 @@ const formatTick = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 })
       <text x="250" y="277" text-anchor="end" font-size="9">X (m)</text>
       <text x="-40" y="-3" font-size="9">Y (m)</text>
     </svg>
-    <p v-if="location">{{ smoke ? "烟雾观测位置，不代表起火点" : "明火根部估计" }}：
+    <p v-if="location">明火根部估计：
       ({{ location.x.toFixed(2) }}, {{ location.y.toFixed(2) }}) m · {{ position.support_camera_ids.length }} 路参与</p>
     <p v-else>当前证据不足，无法定位，不画热点。</p>
     <p v-if="location && !polygons.length">未取得有效的不确定范围，只显示估计点。</p>
