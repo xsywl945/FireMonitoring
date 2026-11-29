@@ -8,6 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from experiments.localization_attempts import read_attempts, summarize_attempts
 from experiments.plotting import configure_font, require_file, save_figure, write_json
 from fire_monitoring_inference.multiview_geometry import project, triangulate
 
@@ -23,15 +24,15 @@ COLUMNS = (
 )
 
 
-def _stats(errors: list[float]) -> dict:
+def _stats(errors: list[float], *, unit: str = "m") -> dict:
     if not errors:
         raise SystemExit("分组里没有误差样本")
     values = np.asarray(errors, dtype=float)
     return {
         "n": int(values.size),
-        "mean_m": float(np.mean(values)),
-        "p90_m": float(np.quantile(values, 0.9)),
-        "max_m": float(np.max(values)),
+        f"mean_{unit}": float(np.mean(values)),
+        f"p90_{unit}": float(np.quantile(values, 0.9)),
+        f"max_{unit}": float(np.max(values)),
     }
 
 
@@ -159,16 +160,43 @@ def run(rows: list[dict], out: Path, *, data: str, source: str) -> dict:
     return payload
 
 
+def run_attempts(path: Path, out: Path) -> None:
+    if path.resolve() in {(out / filename).resolve() for filename in (
+        "result.json", "successful-estimates.csv", "error-by-cameras.png", "error-by-cameras.svg",
+    )}:
+        raise SystemExit("原始轮次表不能用作输出文件")
+    summary = summarize_attempts(read_attempts(path), _stats)
+    successes = summary.pop("successes")
+    out.mkdir(parents=True, exist_ok=True)
+    with (out / "successful-estimates.csv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(successes)
+    support_result = evaluate(successes) if successes else None
+    write_json(out / "result.json", {
+        "data": "轮次记录", "source": str(path), **summary, "success_only_by_support": support_result,
+    })
+    if support_result:
+        _plot(support_result, out, "仅成功轮次：按实际支持相机数")
+    else:
+        # A reused output directory must not show plots from a previous successful run.
+        for suffix in ("png", "svg"):
+            (out / f"error-by-cameras.{suffix}").unlink(missing_ok=True)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="定位误差：真值点与三角化结果")
-    parser.add_argument("--csv", type=Path)
-    parser.add_argument("--synthetic", action="store_true")
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--csv", type=Path)
+    inputs.add_argument("--attempts", type=Path)
+    inputs.add_argument("--synthetic", action="store_true")
     parser.add_argument("--seed", type=int, default=20261115)
     parser.add_argument("--points", type=int, default=12)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.synthetic == bool(args.csv):
-        raise SystemExit("指定 --csv 或 --synthetic 其中之一")
+    if args.attempts:
+        run_attempts(args.attempts, args.out)
+        return
     if args.synthetic:
         rows = synthetic_rows(args.seed, args.points)
         args.out.mkdir(parents=True, exist_ok=True)

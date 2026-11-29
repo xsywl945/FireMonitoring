@@ -1,0 +1,3 @@
+trial_id,point_id,setup_id,method,condition,enabled_camera_ids,observed_camera_ids,support_camera_ids,truth_x_m,truth_y_m,truth_z_m,status,est_x_m,est_y_m,est_z_m,localization_ms,evidence_id
+example-1,P01,example-layout,surveyed_geometry,one_camera_occluded,A;B;C;D,A;B;C,A;B,0.2,0.3,0.4,ESTIMATED,0.23,0.34,0.42,180,example-not-measured-1
+example-2,P02,example-layout,surveyed_geometry,one_camera_occluded,A;B;C;D,A,,0.2,0.3,0.65,UNOBSERVABLE,,,,250,example-not-measured-2

@@ -181,6 +181,11 @@ class AlertPipeline:
             finally:
                 session.close()
             self.events.publish(payload)
+            latency_ms = (time.perf_counter() - job.confirmed_monotonic) * 1000
+            logger.info(
+                "alert %s localization %s %.1f ms after confirmation",
+                job.alert_id, position.get("status"), latency_ms,
+            )
         finally:
             job.position_ready.set()
 

@@ -59,7 +59,7 @@ v = origin_px[1] - (Y - origin_world_y) / meters_per_pixel
 
 每路一个采集线程，只保留最新帧，并按 2 fps 留 15 秒环形缓冲。告警后把该路缓冲里事件前 5 秒和后 10 秒存成 mp4，研判页可以播放。检测线程把到点的各路最新帧一批送进 YOLO，速度不超过该路 `target_fps`。检测线程只发出「已确认」事件。定位、视觉研判、短信、水泵在各自的线程里处理。检测线程一旦抛错，进程退出，`/api/v1/health` 在退出前返回 503。画面是否冻结或模糊，与现场标定共用同一判断。
 
-检测框变成定位观测的规则：火用框底边中点，当作各视角共同的火根，不是火焰框中心。火的水平标准差是框宽的四分之一，竖直标准差是框高的十二分之一，只盖住底边附近。烟用框中心，两个方向都是边长的四分之一。可靠度用置信度，并限制在 0.001 到 0.999，避免取 0 或 1。像素会限制在画面内。定位直接使用这些观测，不再把告警图片重新送进模型。相机位姿不保存，每次都用当前控制点重算，搬动三脚架后要重拍外参。至少 2 路同时有标定和窗口内观测才做几何定位，最多 4 路。返回 `ESTIMATED` 时告警写入 `xyz`、`covariance`、`condition_number` 和 `support_camera_ids`，平面图标出火根和水平 1σ 范围。不足 2 路或几何上不可观测时状态是 `UNOBSERVABLE`，告警、短信和水泵照常进行，平面图写明无法定位，不画点。从确认到 WebSocket 弹出之间的毫秒数写在日志里，logger 名是 `fire_monitoring.alerts`。
+检测框变成定位观测的规则：火用框底边中点，当作各视角共同的火根，不是火焰框中心。火的水平标准差是框宽的四分之一，竖直标准差是框高的十二分之一，只盖住底边附近。烟雾只告警，不进入空间定位。可靠度用置信度，并限制在 0.001 到 0.999，避免取 0 或 1。像素会限制在画面内。定位直接使用这些观测，不再把告警图片重新送进模型。相机位姿不保存，每次都用当前控制点重算，搬动三脚架后要重拍外参。至少 2 路同时有标定和窗口内观测才做几何定位，最多 4 路。返回 `ESTIMATED` 时告警写入 `xyz`、`covariance`、`condition_number` 和 `support_camera_ids`，平面图标出火根和水平 1σ 范围。不足 2 路或几何上不可观测时状态是 `UNOBSERVABLE`，初始告警和独立配置的短信不受定位影响，平面图写明无法定位，不画点。科研标定板坐标不会发送给物理执行器。从确认到 WebSocket 弹出之间的毫秒数写在日志里，logger 名是 `fire_monitoring.alerts`。
 
 ## config.json
 
@@ -98,7 +98,7 @@ DeepSeek 官方接口。`enabled` 为 false 时不访问网络。为 true 时，
 
 ### sms
 
-告警研判完成后发给 `recipients` 里的固定号码。模板变量是 `location`（教室名）、`level`（Ⅰ级到Ⅳ级）、`method`（建议灭火方式）。三个变量都不超过 35 个字符。正文草稿见 [短信模板 v2](docs/sms/aliyun-template-v2.md)。`sign_name`、`template_code`、`access_key_id`、`access_key_secret` 是阿里云短信参数。`enabled` 为 false 或名单为空则不发送。`cooldown_seconds` 是同一教室两次短信的最短间隔。
+初始告警确认后独立排队发给 `recipients` 里的固定号码，不等待定位或 LLM。模板变量是 `location`（教室名）、`level`（明火告警或烟雾告警）、`method`（请按预案核实并处置）。三个变量都不超过 35 个字符。正文草稿见 [短信模板 v2](docs/sms/aliyun-template-v2.md)。`sign_name`、`template_code`、`access_key_id`、`access_key_secret` 是阿里云短信参数。`enabled` 为 false 或名单为空则不发送。`cooldown_seconds` 是同一教室两次短信的最短间隔。
 
 ### model
 

@@ -8,7 +8,19 @@
 
 ## 定位误差
 
-比较卷尺真值（或录像回放时已知的三维点）和系统输出、三角化结果。输出全体以及按点位、按参与相机数分组的均值、P90 和最大误差。
+现场验收用一轮一行的原始记录表，包括未告警、不可定位或超时的轮次。[格式示例 CSV](../../experiments/examples/localization_attempts.csv) 是虚构示例，复制表头后填实际数据，不把示例当实测。
+
+```bash
+python -m experiments.localization_error --attempts 轮次.csv --out measurements/localization
+```
+
+- `trial_id` 每轮唯一；`setup_id` 是标定布局的版本，重标后换 ID；`condition` 区分例如无遮挡、遮挡、等待开关；`point_id` 是同一布局内的测量靶点。建议预先录入计划轮次，结束时逐行核对，不删失败行。
+- `method` 为 `surveyed_geometry`（人工标记独立测量目标，只测几何）、`live_detector`（实况检测）、`recorded_detector`（有真值的回放检测）。按布局、方法、条件和**启用相机数**比较；不要把总计用作不同方法之间的结论。
+- 以分号分隔 2–4 台已启用机位、实际有目标观测的机位、最终支持有效坐标的机位；无观测或无有效坐标时相应列可为空。真值总是填写同一标定坐标系下的 XYZ，单位米。只有 `ESTIMATED` 填三项估计坐标和至少 2 台支持相机；`UNOBSERVABLE`、`NO_ALERT`、`TIMEOUT`、`ERROR` 均留空。
+- `localization_ms` 为确认到定位结果发布的毫秒数；生产流水线在 `fire_monitoring.alerts` 日志中按告警 ID 记录。独立几何实验则以提交观测到收到结果为口径。只填实际测得值；未告警、没有计时或超时无结果时留空。用 `evidence_id` 关联告警 ID、录像段或几何输入，证据不上传 Git。
+- `result.json` 保留分母、状态计数、成功率、按启用相机数和条件分组的成功轮次水平/高度/三维误差与耗时。没有成功时误差为 `null`，而不是零。另导出 `successful-estimates.csv` 及其按**实际支持相机数**绘制的误差图，只用于解释成功样本，不用于算成功率。
+
+兼容旧版的成功样本分析：只比较已知真值和成功估计结果，不计算成功率。
 
 CSV 表头：
 
@@ -27,7 +39,7 @@ python -m experiments.localization_error --synthetic --out docs/experiments/2026
 
 输出 `result.json`、`error-by-cameras.png` 和同名 SVG。
 
-现场：在教室里用卷尺定一组点，记下世界坐标、当时参与定位的相机数，以及系统给出的 `xyz`。录像回放时也可以把合成或标定已知点写成同一张表。不要为了凑数点火。
+现场验收优先用上面的 `--attempts`。不要为了凑数点火。
 
 ## 云台自标定和弹道补偿
 
@@ -133,6 +145,8 @@ PYTHONPATH=apps/server/src:apps/inference/src \
 现场：从告警事件表或日志里整理成上面的表。采集、检测时间如果日志里没有，就不要估一个数填进去。
 
 ## 视觉研判评测
+
+本节脚本是单图组件对照。下文的误报/漏报名词仅指对标注图片的研判，不是初始告警的事件级指标。端到端验证见[现场记录和评价边界](../runbooks/product-delivery.md#现场记录和评价边界)。
 
 清单：
 

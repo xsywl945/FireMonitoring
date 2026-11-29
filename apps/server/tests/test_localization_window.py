@@ -1,5 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+import logging
+import threading
 import time
 
 from fire_monitoring.alerts.pipeline import AlertPipeline, ConfirmedJob
@@ -48,8 +50,8 @@ def test_expired_window_cannot_accept_future_detections():
     assert window.collect() == ([], [])
 
 
-def test_popup_precedes_wait_and_second_view_can_localize_same_alert(tmp_path):
-    import threading
+def test_popup_precedes_wait_and_second_view_can_localize_same_alert(tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger="fire_monitoring.alerts")
 
     config = load_config(EXAMPLE)
     engine = make_engine(f"sqlite:///{tmp_path / 'wait.db'}")
@@ -111,6 +113,7 @@ def test_popup_precedes_wait_and_second_view_can_localize_same_alert(tmp_path):
         saved = json.loads(session.query(Alert).one().position_json)
     assert saved["support_camera_ids"] == [1, 2]
     assert set(saved["observation_times"]) == {"1", "2"}
+    assert "localization ESTIMATED" in caplog.text
 
 
 
