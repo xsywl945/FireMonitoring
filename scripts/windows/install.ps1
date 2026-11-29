@@ -95,6 +95,13 @@ else {
 & $venvPython -m pip install -e (Join-Path $WorkspaceRoot 'apps\inference') -e "$(Join-Path $WorkspaceRoot 'apps\server')[detect]"
 if ($LASTEXITCODE -ne 0) { throw 'Python 依赖安装失败。' }
 
+$config = Join-Path $WorkspaceRoot 'config.json'
+$created = $false
+if (-not (Test-Path -LiteralPath $config)) {
+    Copy-Item -LiteralPath (Join-Path $WorkspaceRoot 'config.example.json') -Destination $config
+    $created = $true
+}
+
 $distIndex = Join-Path $WorkspaceRoot 'apps\web\dist\index.html'
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     if (-not (Test-Path -LiteralPath $distIndex)) {
@@ -142,13 +149,6 @@ if (-not (Get-Command mediamtx -ErrorAction SilentlyContinue) -and -not (Test-Pa
 }
 if (-not (Get-Command mediamtx -ErrorAction SilentlyContinue) -and -not (Test-Path -LiteralPath $mediamtxExe)) {
     throw 'MediaMTX 未能安装。把 mediamtx.exe 放到 PATH，或保留 .tools\mediamtx\mediamtx.exe。'
-}
-
-$config = Join-Path $WorkspaceRoot 'config.json'
-$created = $false
-if (-not (Test-Path -LiteralPath $config)) {
-    Copy-Item -LiteralPath (Join-Path $WorkspaceRoot 'config.example.json') -Destination $config
-    $created = $true
 }
 
 $mediamtxArg = ''

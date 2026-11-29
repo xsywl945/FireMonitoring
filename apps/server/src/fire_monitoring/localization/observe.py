@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
+
+logger = logging.getLogger("fire_monitoring.localization")
 
 
 @dataclass(frozen=True)
@@ -117,20 +120,34 @@ def localize_manifest(manifest: Path) -> dict:
 
 
 def locate_position(config, frames, calibrations, sources, localizer=None) -> dict:
-    ready = {
+    frames_by_id = {frame.camera_id: frame for frame in frames}
+    candidates = {
         camera_id: calibration
         for camera_id, calibration in calibrations.items()
-        if any(frame.camera_id == camera_id for frame in frames)
-        and len(calibration["landmarks"]) >= 4
+        if camera_id in frames_by_id and len(calibration["landmarks"]) >= 4
     }
+    ready = {}
+    for camera_id, calibration in candidates.items():
+        frame = frames_by_id[camera_id]
+        stored = calibration.get("image_size")
+        current = [frame.width, frame.height]
+        if stored is not None and stored != current:
+            logger.warning(
+                "Camera %s skipped for localization: calibration size %s, live size %s; recalibrate",
+                camera_id, stored, current,
+            )
+            continue
+        ready[camera_id] = calibration
     observed = [item for item in sources if item.camera_id in ready and item.class_name == "fire"]
     coordinate_frames = {item.get("coordinate_frame") for item in ready.values()}
     if len(coordinate_frames) > 1:
         # Never intersect rays from image calibrations anchored in different frames.
         return {"status": "UNOBSERVABLE", "support_camera_ids": [], "coordinate_frame": "research_board"}
-    frame = {"coordinate_frame": "research_board"} if coordinate_frames == {"research_board"} else {}
+    frame_info = {"coordinate_frame": "research_board"} if coordinate_frames == {"research_board"} else {}
     if len(ready) < 2 or len({item.camera_id for item in observed}) < 2:
-        return {"status": "UNOBSERVABLE", "support_camera_ids": [], **frame}
+        if any(item.get("coordinate_frame") == "research_board" for item in candidates.values()):
+            frame_info = {"coordinate_frame": "research_board"}
+        return {"status": "UNOBSERVABLE", "support_camera_ids": [], **frame_info}
     run = localizer or localize_manifest
     with tempfile.TemporaryDirectory() as directory:
         manifest = write_manifest(
@@ -140,4 +157,4 @@ def locate_position(config, frames, calibrations, sources, localizer=None) -> di
             ready,
             observed,
         )
-        return {**run(manifest), **frame}
+        return {**run(manifest), **frame_info}

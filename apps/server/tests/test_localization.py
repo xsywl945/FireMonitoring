@@ -299,8 +299,8 @@ def test_three_calibrated_views_are_sent_to_the_localizer(tmp_path) -> None:
     assert position["xyz"] == [1, 2, 3]
 
 
-@pytest.mark.parametrize("target_height", [0.22, 1.08])
-def test_saved_shared_board_calibration_localizes_without_board_in_frames(target_height: float) -> None:
+@pytest.mark.parametrize("target_height,missing", [(0.22, 0), (1.08, 0), (1.08, 1), (1.08, 3)])
+def test_saved_shared_board_calibration_localizes_without_board_in_frames(target_height, missing, caplog):
     import cv2
     import numpy as np
 
@@ -336,6 +336,7 @@ def test_saved_shared_board_calibration_localizes_without_board_in_frames(target
                 for point, pixel in zip(board, pixels, strict=True)
             ],
             "coordinate_frame": "research_board",
+            "image_size": [640, 480] if cid <= missing else [1280, 720],
         }
         frames.append(FrameShot(camera_id=cid, jpeg=encoded.tobytes(), captured_at=now, width=1280, height=720))
         observations.append(SourceObservation(
@@ -344,9 +345,13 @@ def test_saved_shared_board_calibration_localizes_without_board_in_frames(target
         ))
     saved = {cid: json.loads(json.dumps(calibration)) for cid, calibration in calibrations.items()}
     result = locate_position(load_config(EXAMPLE), frames, saved, observations)
+    assert ("recalibrate" in caplog.text) == bool(missing)
+    if missing == 3:
+        assert result == {"status": "UNOBSERVABLE", "support_camera_ids": [], "coordinate_frame": "research_board"}
+        return
     assert result["status"] == "ESTIMATED"
     assert result["coordinate_frame"] == "research_board"
-    assert result["support_camera_ids"] == [1, 2, 3, 4]
+    assert result["support_camera_ids"] == list(range(missing + 1, 5))
     assert result["xyz"] == pytest.approx(target, abs=0.02)
 
 

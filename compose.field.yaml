@@ -1,0 +1,13 @@
+# Explicitly replaces bind mounts with volumes owned by the random field project.
+# Same mount targets replace the base Compose volume entries during merges.
+services:
+  mysql:
+    volumes:
+      - field-mysql:/var/lib/mysql
+  minio:
+    volumes:
+      - field-minio:/data
+
+volumes:
+  field-mysql:
+  field-minio:

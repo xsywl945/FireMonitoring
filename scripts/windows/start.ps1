@@ -56,19 +56,32 @@ if (-not (Test-Path -LiteralPath (Join-Path $dist 'index.html'))) {
     throw '前端尚未构建。先运行 scripts\windows\install.ps1。'
 }
 
-& docker compose up -d
-if ($LASTEXITCODE -ne 0) { throw "docker compose up 失败，退出码 $LASTEXITCODE。" }
-Wait-Port 3306 'MySQL'
-Wait-Port 9000 'MinIO'
-
 Assert-Stopped 'server'
 Assert-Stopped 'mediamtx'
 Assert-Stopped 'web'
+$cfg = Get-Content -LiteralPath $configPath -Raw -Encoding utf8 | ConvertFrom-Json
+$fieldProfile = Join-Path $RuntimeRoot 'field-profile.json'
+if (Test-Path -LiteralPath $fieldProfile) {
+    & $python (Join-Path $PSScriptRoot 'field_profile.py') up
+    if ($LASTEXITCODE -ne 0) { throw '隔离联调环境未启动。不会回退到默认 Compose 项目。' }
+    Wait-Port $cfg.database.port 'MySQL (field)'
+    $minioPort = ([uri]("http://$($cfg.minio.endpoint)")).Port
+    Wait-Port $minioPort 'MinIO (field)'
+}
+else {
+    if ($cfg.database.port -ne 3306 -or ([uri]("http://$($cfg.minio.endpoint)")).Port -ne 9000) {
+        throw '数据库或 MinIO 端口不是默认值，但缺少联调标记。不会启动默认 Compose 项目。'
+    }
+    & docker compose up -d
+    if ($LASTEXITCODE -ne 0) { throw "docker compose up 失败，退出码 $LASTEXITCODE。" }
+    Wait-Port 3306 'MySQL'
+    Wait-Port 9000 'MinIO'
+}
+
 $env:FIRE_WEB_DIST = $dist
 $env:Path = "$(Join-Path $WorkspaceRoot '.venv\Scripts');$env:Path"
 Start-ManagedProcess -Name 'server' -FilePath $python -ArgumentList @('-m', 'fire_monitoring') -WorkingDirectory $WorkspaceRoot
 
-$cfg = Get-Content -LiteralPath $configPath -Raw -Encoding utf8 | ConvertFrom-Json
 $origin = "http://$($cfg.server.host):$($cfg.server.port)"
 Wait-HttpHealthy -Uri "$origin/openapi.json"
 

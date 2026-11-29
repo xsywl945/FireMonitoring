@@ -34,3 +34,12 @@
 - 几何验证先用无火的测量靶点：在同一标定坐标系下独立量 XYZ，在各图人工标记同一个目标点，以隔离检测误差；按不同位置和高度测量。模型驱动的火情录像回放属于独立端到端验证，不和几何靶点合算。现场数据和证据文件留本地，只发布无敏感信息的验证指标。
 - 确认事件即发初始告警并排队发送已启用的短信。用同一批独立按事件标注的正负视频记录基础告警的误报、漏报与首次告警耗时（从标注起始到应用发出告警；无告警须记为漏报而非零耗时）。同批开启研判，报告真实事件被误降级、良性事件被正确辨认、未知或请求失败的比例及从初始告警到研判结果的额外耗时。这些不是初始告警率的变化。仓库归档的 1.80% 是旧阈值 0.25 下对 334 张 COCO 静态背景图的 6 次误检，不是校园的事件级误报率，也不能验证事件级 2% 目标。
 - 公开数据按原始来源或试验 ID 分组，避免训练与评测同源。D-Fire 是已用训练源，必须先核查具体划分；[NIST 火灾量热数据库](https://www.nist.gov/laboratories/tools-instruments/fire-calorimetry-database-fcd)可用于核查公共视频的来源，不代表校园部署数据或四摄真值。
+
+## 首次 Windows 联调：与旧版并存
+
+只在**新克隆的目录**运行。普通启动脚本的默认 Compose 项目、端口和绑定目录仍供旧版使用，不要在该目录执行裸的 `docker compose up/down`。
+
+1. 先用 `docker context ls` 确认当前是此机 Docker Desktop，不是远端。再看现有状态：`docker compose ls -a`、`docker ps --format '{{.Names}} {{.Ports}}'`、`docker image ls`。如已有同名组件，检查其挂载，但不要停止或改写它。镜像是 MySQL、MinIO 和初始化用的 MinIO Client；可在接相机前确认缓存是否齐全。
+2. 用已有 Python 3.11–3.13 在新目录执行 `py -3.12 scripts/windows/field_profile.py prepare --model '你本机的完整 best.pt 路径'`。默认预检 23306 至 23315，失败可用 `--base-port` 指定另一段。命令拒绝覆盖已存在的配置。它不复制或上传权重，生成本机随机账号口令和独立 Compose 项目，LLM、短信、水泵、控制面板及回放均关闭。
+3. 运行 `scripts/windows/install.ps1` 安装或复用依赖，执行 `py -3.12 scripts/windows/field_profile.py check`。预检检查展开后的 Compose 配置：只许独立项目名、独立网桥、只监听本机的对应端口、项目专属 MySQL/MinIO 卷。旧版默认的 `D:/FireMonitoringData` 不应出现在最终挂载中。不把展开配置或本地配置发给别人，其中含密钥。
+4. 运行 `scripts/windows/start.ps1`，初始密码从新目录 `config.json` 本机读取。加入四路并核对实体编号后再标定。先运行 `scripts/windows/stop.ps1` 才重新启动；它只关闭此联调项目及新目录登记的应用进程，保留联调数据，不删除卷。如果相机输出分辨率变化，该路从空间计算排除，日志会指出需要重标的相机，基础告警仍保留。

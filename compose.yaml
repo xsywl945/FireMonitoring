@@ -15,7 +15,7 @@ services:
       - --collation-server=utf8mb4_0900_ai_ci
       - --default-time-zone=+08:00
     ports:
-      - 127.0.0.1:3306:3306
+      - 127.0.0.1:${FIRE_MYSQL_PORT:-3306}:3306
     volumes:
       - ${FIRE_DATA_ROOT:-D:/FireMonitoringData}/mysql:/var/lib/mysql
     healthcheck:
@@ -34,8 +34,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-fire_minio}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-change-minio-me}
     ports:
-      - 127.0.0.1:9000:9000
-      - 127.0.0.1:9001:9001
+      - 127.0.0.1:${FIRE_MINIO_PORT:-9000}:9000
+      - 127.0.0.1:${FIRE_MINIO_CONSOLE_PORT:-9001}:9001
     volumes:
       - ${FIRE_DATA_ROOT:-D:/FireMonitoringData}/minio:/data
     healthcheck:
@@ -66,4 +66,4 @@ services:
 
 networks:
   fire-net:
-    name: fire-monitoring-net
+    name: ${FIRE_NETWORK_NAME:-fire-monitoring-net}

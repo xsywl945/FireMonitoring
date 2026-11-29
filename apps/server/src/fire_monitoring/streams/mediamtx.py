@@ -25,6 +25,8 @@ def render_mediamtx(config: AppConfig, cameras: list[Camera]) -> str:
         "rtsp: yes",
         f"rtspAddress: {media.rtsp_address}",
         "rtspTransports: [tcp]",
+        "rtmp: no",
+        "srt: no",
         "hls: yes",
         f"hlsAddress: {media.hls_address}",
         "webrtc: yes",
