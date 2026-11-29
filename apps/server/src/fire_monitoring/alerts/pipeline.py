@@ -10,6 +10,7 @@ from datetime import datetime
 from ..analysis.compose import compose, judgment_geometry
 from ..analysis.deepseek import disabled_call
 from ..localization.observe import locate_position
+from ..localization.window import FlameObservationWindow
 from ..models import Room
 from ..suppression.service import SuppressionService
 from .service import notify_room, record_alert, write_analysis, write_position
@@ -36,6 +37,7 @@ class ConfirmedJob:
     samples: list = field(default_factory=list)
     position: dict | None = None
     position_ready: threading.Event = field(default_factory=threading.Event)
+    localization_window: FlameObservationWindow | None = None
 
 
 class AlertPipeline:
@@ -158,13 +160,20 @@ class AlertPipeline:
         try:
             if job.alert_type == "SMOKE":
                 return
+            frames, sources = job.frames, job.sources
+            if job.localization_window is not None:
+                frames, sources = job.localization_window.collect()
             position = locate_position(
                 self.config,
-                job.frames,
+                frames,
                 job.calibrations,
-                job.sources,
+                sources,
                 localizer=self.localizer,
             )
+            if job.localization_window is not None:
+                position["observation_times"] = {
+                    str(item.camera_id): item.captured_at.isoformat() for item in sources
+                }
             job.position = position
             session = self.session_factory()
             try:

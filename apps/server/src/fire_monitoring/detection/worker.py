@@ -15,6 +15,7 @@ from ..detection.capture import CameraCapture
 from ..detection.clips import ClipRecorder
 from ..detection.health import FaultTracker
 from ..detection.ingest import DetectionHit, DetectionState, consume_frame
+from ..localization.window import FlameObservationWindow
 from ..models import Camera, DeviceEvent, Room, RoomCamera
 
 logger = logging.getLogger("fire_monitoring.detection")
@@ -107,6 +108,7 @@ class DetectionWorker:
         self._previous_gray: dict[int, object] = {}
         self._next_due: dict[int, float] = {}
         self._loaded_at = 0.0
+        self._localization_pending: dict[int, list[FlameObservationWindow]] = {}
 
     def start(self) -> None:
         if self.detector is None:
@@ -188,7 +190,7 @@ class DetectionWorker:
                         timestamp=frame.captured_at,
                         state=self.state,
                         config=self.config,
-                        on_alert=self._on_alert,
+                        on_alert=lambda draft: self._on_alert(draft, frame.captured_at),
                     )
                     status, gray = assess_frame(
                         self._previous_gray.get(assignment.camera_id),
@@ -200,6 +202,19 @@ class DetectionWorker:
                     self._record_faults(self.faults.update(assignment.camera_id, status, now))
             else:
                 self._stop.wait(0.01)
+            self._refresh_localization_windows()
+
+    def _refresh_localization_windows(self) -> None:
+        for room_id, pending in list(self._localization_pending.items()):
+            sources = self.state.observations.get((room_id, "fire"), [])
+            frames = self.state.frames.values()
+            for window in pending:
+                window.offer(frames, sources)
+            active = [window for window in pending if not window.done]
+            if active:
+                self._localization_pending[room_id] = active
+            else:
+                del self._localization_pending[room_id]
 
     def _reload(self) -> None:
         session = self.session_factory()
@@ -242,7 +257,7 @@ class DetectionWorker:
                 capture.start()
                 self._captures[camera_id] = capture
 
-    def _on_alert(self, draft) -> None:
+    def _on_alert(self, draft, confirmed_at: datetime) -> None:
         calibrations = {
             assignment.camera_id: json.loads(assignment.calibration_json)
             for assignment in self._assignments
@@ -261,6 +276,16 @@ class DetectionWorker:
             after_jpeg=draft.after_jpeg,
             samples=draft.samples,
         )
+        expected = {cid for cid, calibration in calibrations.items() if len(calibration.get("landmarks", [])) >= 4}
+        wait_ms = self.config.localization.live_wait_ms
+        if draft.alert_type != "SMOKE" and wait_ms > 0 and len(expected) >= 2:
+            window = FlameObservationWindow(
+                expected, confirmed_at, self.config.localization.window_ms, wait_ms, job.confirmed_monotonic
+            )
+            window.offer(draft.frames, draft.sources)
+            job.localization_window = window
+            if not window.done:
+                self._localization_pending.setdefault(draft.room_id, []).append(window)
         captures = {
             item.camera_id: self._captures[item.camera_id]
             for item in self._assignments

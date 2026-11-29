@@ -94,6 +94,7 @@ class TemporalSettings(_Strict):
 class LocalizationSettings(_Strict):
     landmark_sigma_px: float = Field(gt=0)
     window_ms: int = Field(ge=0)
+    live_wait_ms: int = Field(default=250, ge=0, le=1000)
 
 
 class PanelSettings(_Strict):

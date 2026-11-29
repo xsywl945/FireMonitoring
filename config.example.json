@@ -65,7 +65,8 @@
   },
   "localization": {
     "landmark_sigma_px": 2.0,
-    "window_ms": 500
+    "window_ms": 500,
+    "live_wait_ms": 250
   },
   "panel": {
     "enabled": false,
