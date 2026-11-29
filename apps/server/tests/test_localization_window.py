@@ -126,3 +126,28 @@ def test_window_prefers_coherent_camera_group_to_a_distant_frame():
     assert not window.done
     _, selected = window.collect()
     assert {item.camera_id for item in selected} == {1, 2}
+
+
+def test_fresher_frame_cannot_discard_a_coherent_three_view_group():
+    at = datetime.now(UTC)
+    window = FlameObservationWindow({1, 2, 3, 4}, at, 500, 250, time.monotonic())
+    samples = [_sample(cid, at + timedelta(milliseconds=ms)) for cid, ms in ((1, 0), (2, -420), (3, -380))]
+    window.offer([frame for frame, _ in samples], [source for _, source in samples])
+    later, newer = _sample(1, at + timedelta(milliseconds=180))
+    window.offer([later], [newer])
+    frames, sources = window.collect()
+    assert {item.camera_id for item in sources} == {1, 2, 3}
+    assert {item.captured_at for item in sources} == {item.captured_at for item in frames}
+    assert next(item for item in sources if item.camera_id == 1).captured_at == at
+
+
+def test_late_fourth_view_can_match_an_earlier_frame_from_first_camera():
+    at = datetime.now(UTC)
+    window = FlameObservationWindow({1, 2, 3, 4}, at, 500, 250, time.monotonic())
+    for sample_batch in [((1, 0), (2, -420), (3, -380)), ((1, 180),), ((4, 50),)]:
+        samples = [_sample(cid, at + timedelta(milliseconds=ms)) for cid, ms in sample_batch]
+        window.offer([frame for frame, _ in samples], [source for _, source in samples])
+    assert window.done
+    _, sources = window.collect()
+    assert {item.camera_id for item in sources} == {1, 2, 3, 4}
+    assert next(item for item in sources if item.camera_id == 1).captured_at == at
