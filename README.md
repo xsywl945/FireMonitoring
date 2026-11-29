@@ -1,5 +1,8 @@
 # 火情监控
 
+针对 2.5 × 2.5 米实况四摄实验场，见[科研演示：定位板与火点热图](docs/runbooks/research-board-demo.md)。
+
+
 教室火情检测、多路定位和告警研判。后端是 `apps/server` 的 FastAPI 服务。前端是 `apps/web` 的 Vue 3、TypeScript、Vite 和 Element Plus。时序确认、几何定位、DeepSeek 视觉客户端和 ESP32 水泵协议在 `apps/inference`，由后端在同一进程里调用。
 
 实时画面进入 MediaMTX。浏览器使用 WebRTC（WHEP）播放。检测从 MediaMTX 的 RTSP 读流，不直接占用摄像头。USB 摄像头由 FFmpeg 推流，网络摄像头由 MediaMTX 拉 RTSP。

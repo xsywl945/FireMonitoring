@@ -257,8 +257,8 @@ def test_confirm_alert_saves_position_frames_analysis_sms_and_pump(tmp_path: Pat
             "13800000000",
             {
                 "location": "101",
-                "level": "Ⅰ级",
-                "method": "用水、泡沫或ABC干粉",
+                "level": "明火告警",
+                "method": "请按预案核实并处置",
             },
         )
     ]

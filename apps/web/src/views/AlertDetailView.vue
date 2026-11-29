@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue"
 import { useRoute } from "vue-router"
 import { ElMessage } from "element-plus"
 import FloorPlan from "../components/FloorPlan.vue"
+import ResearchHeatmap from "../components/ResearchHeatmap.vue"
 import type { PlanShape } from "../components/FloorPlan.vue"
 import { api, download, fetchBlob } from "../api/client"
 import type { AlertDetail } from "../api/types"
@@ -237,7 +238,11 @@ onBeforeUnmount(() => {
       </template>
       <p v-else>未研判</p>
     </div>
-    <div v-if="detail.floor_plan" class="panel">
+    <div v-if="detail.position?.coordinate_frame === 'research_board'" class="panel">
+      <div class="toolbar"><strong>2.5 × 2.5 米 · 四摄定位热图</strong></div>
+      <ResearchHeatmap :position="detail.position" />
+    </div>
+    <div v-else-if="detail.floor_plan" class="panel">
       <div class="toolbar"><strong>平面图</strong></div>
       <FloorPlan :room-id="detail.room_id" :plan="detail.floor_plan" :position="detail.position" :shapes="shapes" />
       <p>红点是估计火根，淡红圈是水平面 1σ。红线为当前范围，橙线为 30 秒外推，灰线为 60 秒外推，蓝线为可燃物区域。无法定位时不画点。</p>

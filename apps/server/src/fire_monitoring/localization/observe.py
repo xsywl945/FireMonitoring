@@ -124,8 +124,13 @@ def locate_position(config, frames, calibrations, sources, localizer=None) -> di
         and len(calibration["landmarks"]) >= 4
     }
     observed = [item for item in sources if item.camera_id in ready]
+    coordinate_frames = {item.get("coordinate_frame") for item in ready.values()}
+    if len(coordinate_frames) > 1:
+        # Never intersect rays from image calibrations anchored in different frames.
+        return {"status": "UNOBSERVABLE", "support_camera_ids": [], "coordinate_frame": "research_board"}
+    frame = {"coordinate_frame": "research_board"} if coordinate_frames == {"research_board"} else {}
     if len(ready) < 2 or len({item.camera_id for item in observed}) < 2:
-        return {"status": "UNOBSERVABLE", "support_camera_ids": []}
+        return {"status": "UNOBSERVABLE", "support_camera_ids": [], **frame}
     run = localizer or localize_manifest
     with tempfile.TemporaryDirectory() as directory:
         manifest = write_manifest(
@@ -135,4 +140,4 @@ def locate_position(config, frames, calibrations, sources, localizer=None) -> di
             ready,
             sources,
         )
-        return run(manifest)
+        return {**run(manifest), **frame}

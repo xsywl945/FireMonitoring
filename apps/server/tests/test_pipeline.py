@@ -84,9 +84,11 @@ class BlockingAnalyzer:
 class FakeSms:
     def __init__(self) -> None:
         self.sent = []
+        self.delivered = threading.Event()
 
     def send(self, phone: str, template_param: dict[str, str]) -> None:
         self.sent.append((phone, template_param))
+        self.delivered.set()
 
 
 class FakeTransport:
@@ -290,8 +292,8 @@ def test_require_vlm_holds_the_pump_until_analysis(tmp_path: Path) -> None:
         )
     )
     assert analyzer.started.wait(2)
-    time.sleep(0.05)
-    assert sender.sent == []
+    assert sender.delivered.wait(2)
+    assert sender.sent[0][1]["level"] == "明火告警"
     assert transport.commands == []
     analyzer.release.set()
     pipeline.wait()
@@ -301,7 +303,7 @@ def test_require_vlm_holds_the_pump_until_analysis(tmp_path: Path) -> None:
     pump.close()
 
 
-def test_synthetic_frames_publish_events_while_qwen_is_delayed(tmp_path: Path, caplog) -> None:
+def test_synthetic_frames_publish_events_while_analysis_is_delayed(tmp_path: Path, caplog) -> None:
     config = _config()
     config.suppression.pending_seconds = 0
     engine = make_engine(f"sqlite:///{tmp_path / 'live.db'}")
@@ -396,7 +398,7 @@ def test_synthetic_frames_publish_events_while_qwen_is_delayed(tmp_path: Path, c
             assert len(detector.batches) > produced
             assert any(size == 4 for size in detector.batches)
             assert transport.commands
-            assert sender.sent == []
+            assert sender.delivered.wait(2)
             assert analyzer.release.is_set() is False
             analyzer.release.set()
             client.app.state.worker.pipeline.wait()
@@ -411,7 +413,7 @@ def test_synthetic_frames_publish_events_while_qwen_is_delayed(tmp_path: Path, c
     assert sender.sent
     kinds = [row.kind for row in fresh.query(AlertEvent).order_by(AlertEvent.id)]
     assert kinds[0] == "CONFIRMED"
-    assert kinds.index("ANALYSIS") < kinds.index("SMS")
+    assert kinds.index("SMS") < kinds.index("ANALYSIS")
     assert kinds.index("SUP_SPRAY") < kinds.index("ANALYSIS")
     assert "LOCALIZED" in kinds
     assert any("popup" in record.message and "after confirmation" in record.message for record in caplog.records)
@@ -462,3 +464,31 @@ def test_detection_failure_marks_health_down(tmp_path: Path) -> None:
         response = client.get("/api/v1/health")
         assert response.status_code == 503
         assert response.json()["detail"] == "detection stopped"
+
+
+def test_research_simulation_requires_position_and_successful_enabled_llm(monkeypatch) -> None:
+    config = _config()
+    pipeline = AlertPipeline(config, None, None, None, None, None, EventHub(), suppression=object())
+    job = ConfirmedJob(
+        room_id=3, alert_type="FIRE", started_at=datetime.now(UTC), sources=[],
+        calibrations={}, frames=[], pump_observations=[], confirmed_monotonic=0, alert_id=7,
+    )
+    job.position = {
+        "coordinate_frame": "research_board", "status": "ESTIMATED", "xyz": [1.0, 2.0, 0.1],
+    }
+    job.analysis = {"status": "SUCCEEDED"}
+    monkeypatch.setattr(
+        "fire_monitoring.alerts.pipeline.record_event",
+        lambda _session, **kwargs: kwargs,
+    )
+    assert pipeline._record_research_simulation(None, job) is None
+    config.research.simulate_response = True
+    assert pipeline._record_research_simulation(None, job)["detail"]["proposed"] is True
+    config.llm.enabled = False
+    assert pipeline._record_research_simulation(None, job)["detail"]["proposed"] is False
+    config.llm.enabled = True
+    job.analysis = {"status": "FAILED"}
+    assert pipeline._record_research_simulation(None, job)["detail"]["proposed"] is False
+    job.analysis = {"status": "SUCCEEDED"}
+    job.position["xyz"] = [1.0, 3.0, 0.1]
+    assert pipeline._record_research_simulation(None, job)["detail"]["proposed"] is False

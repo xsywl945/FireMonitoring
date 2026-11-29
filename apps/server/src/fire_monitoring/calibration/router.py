@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user, get_db, require_admin
 from ..cameras.router import CameraOut, camera_out
-from ..models import Camera, RoomCamera, User
+from ..models import Camera, Room, RoomCamera, User
 from .extrinsics import agreed_worlds, detect_control_points
 from .pdf import charuco_pdf, marker_pdf
 from .service import (
@@ -201,6 +202,54 @@ async def calibrate_board(
         raise _value_error(exc) from exc
     session.commit()
     return camera_out(camera)
+
+
+@router.post("/rooms/{room_id}/calibration/board-origin", response_model=list[CameraOut])
+def calibrate_room_board_origin(
+    room_id: int,
+    request: Request,
+    paper: str = Form(),
+    session: Session = Depends(get_db),
+    _admin: User = Depends(require_admin),
+) -> list[CameraOut]:
+    """Use one stationary floor board as the common metric coordinate frame."""
+    room = session.get(Room, room_id)
+    if room is None:
+        raise HTTPException(status_code=404, detail="教室不存在")
+    if request.app.state.config.pump.enabled:
+        raise HTTPException(status_code=409, detail="科研板坐标仅用于展示，请先关闭实体水泵")
+    if room.floor_plan_json:
+        raise HTTPException(status_code=409, detail="板坐标系不能覆盖已有平面图，请使用单独的演示教室")
+    bindings = (
+        session.query(RoomCamera).filter(RoomCamera.room_id == room_id).order_by(RoomCamera.slot).all()
+    )
+    if len(bindings) != 4 or len({binding.camera_id for binding in bindings}) != 4:
+        raise HTTPException(status_code=409, detail="请先绑定四台不同摄像头")
+    worker = request.app.state.worker
+    if worker is None:
+        raise HTTPException(status_code=409, detail="检测未运行")
+    sigma = request.app.state.config.localization.landmark_sigma_px
+    cameras = []
+    for binding in bindings:
+        camera = session.get(Camera, binding.camera_id)
+        try:
+            if camera is None:
+                raise ValueError("摄像头不存在")
+            image = decode_image(worker.latest_png(camera.id, max_age_seconds=2))
+            result = write_board_extrinsics(
+                camera, image, paper, (0.0, 0.0, 0.0), 0.0, sigma, coordinate_frame="research_board"
+            )
+            rms = result["extrinsics_reprojection_error_px"]
+            if not math.isfinite(rms) or rms > 2.0:
+                raise ValueError("外参重投影误差超过 2 px 或不可用，请重新拍摄")
+        except (RuntimeError, ValueError) as exc:
+            session.rollback()
+            raise HTTPException(
+                status_code=409, detail=f"第 {binding.slot} 路：{exc}；没有保存任何一路"
+            ) from exc
+        cameras.append(camera)
+    session.commit()
+    return [camera_out(camera) for camera in cameras]
 
 
 @router.get("/cameras/{camera_id}/frame")

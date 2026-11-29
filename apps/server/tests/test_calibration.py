@@ -566,3 +566,63 @@ def test_live_health_frozen_and_blur(tmp_path: Path) -> None:
         png = client.get(f"/api/v1/cameras/{camera_id}/frame", headers={"Authorization": f"Bearer {token}"})
         assert png.status_code == 200
         assert png.headers["content-type"] == "image/png"
+
+
+def test_research_board_saves_four_together_or_keeps_original(tmp_path: Path) -> None:
+    client = _client(tmp_path)
+    admin = _auth(client)
+    images, intrinsics, distortion = _render_charuco_views()
+    height, width = images[0].shape[:2]
+    initial = json.dumps({
+        "intrinsics": intrinsics.tolist(),
+        "distortion": distortion.ravel().tolist(),
+        "image_size": [width, height],
+        "landmarks": [],
+    })
+    factory = client.app.state.session_factory
+    with factory() as session:
+        now = datetime.now(UTC)
+        room = Room(name="科研场地", scene_type="classroom", created_at=now)
+        cameras = [
+            Camera(name=f"相机 {i}", source_type="USB", source_uri=f"cam{i}", stream_key=f"cam{i}",
+                   target_fps=15, calibration_json=initial, created_at=now)
+            for i in range(4)
+        ]
+        session.add_all([room, *cameras])
+        session.flush()
+        room_id = room.id
+        camera_ids = [camera.id for camera in cameras]
+        session.add_all([
+            RoomCamera(room_id=room_id, camera_id=camera_id, slot=i)
+            for i, camera_id in enumerate(camera_ids, 1)
+        ])
+        session.commit()
+
+    class Frames:
+        fail = True
+
+        def latest_png(self, camera_id: int, *, max_age_seconds: float) -> bytes:
+            assert max_age_seconds == 2
+            if self.fail and camera_id == camera_ids[3]:
+                raise RuntimeError("画面已过期")
+            return _png(images[camera_ids.index(camera_id)])
+
+    frames = Frames()
+    client.app.state.worker = frames
+    url = f"/api/v1/rooms/{room_id}/calibration/board-origin"
+    response = client.post(url, data={"paper": "a4"}, headers=admin)
+    assert response.status_code == 409, response.text
+    assert "第 4 路" in response.json()["detail"]
+    with factory() as session:
+        assert [session.get(Camera, cid).calibration_json for cid in camera_ids] == [initial] * 4
+
+    frames.fail = False
+    response = client.post(url, data={"paper": "a4"}, headers=admin)
+    assert response.status_code == 200, response.text
+    assert len(response.json()) == 4
+    with factory() as session:
+        for camera_id in camera_ids:
+            record = json.loads(session.get(Camera, camera_id).calibration_json)
+            assert record["coordinate_frame"] == "research_board"
+            assert record["board_placement"]["origin_m"] == [0, 0, 0]
+            assert record["extrinsics_reprojection_error_px"] <= 2.0

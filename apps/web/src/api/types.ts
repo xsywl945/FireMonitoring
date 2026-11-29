@@ -89,6 +89,7 @@ export interface LiveState {
 
 export interface Position {
   status: string
+  coordinate_frame?: "research_board"
   xyz?: number[]
   covariance?: number[][]
   condition_number?: number

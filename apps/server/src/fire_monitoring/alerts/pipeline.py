@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import queue
 import threading
 import time
@@ -12,7 +13,7 @@ from ..analysis.deepseek import disabled_call
 from ..localization.observe import locate_position
 from ..models import Room
 from ..suppression.service import SuppressionService
-from .service import notify_room, record_alert, write_analysis, write_position
+from .service import notify_room, record_alert, record_event, write_analysis, write_position
 
 logger = logging.getLogger("fire_monitoring.alerts")
 
@@ -176,7 +177,8 @@ class AlertPipeline:
     def _analyze_job(self, job: ConfirmedJob) -> None:
         try:
             if not job.position_ready.wait(30):
-                raise TimeoutError("localization did not finish within 30s")
+                logger.warning("alert %s analysis skipped: localization timeout", job.alert_id)
+                return
             session = self.session_factory()
             try:
                 room = session.get(Room, job.room_id)
@@ -198,13 +200,17 @@ class AlertPipeline:
             )
             offline = self.analyzer is not None and getattr(self.analyzer, "serves_offline", False)
             if self.analyzer is not None and job.frames and (self.config.llm.enabled or offline):
-                call = self.analyzer.analyze(
-                    job.alert_id,
-                    job.frames,
-                    job.before_jpeg,
-                    job.after_jpeg,
-                    geometry=facts,
-                )
+                try:
+                    call = self.analyzer.analyze(
+                        job.alert_id,
+                        job.frames,
+                        job.before_jpeg,
+                        job.after_jpeg,
+                        geometry=facts,
+                    )
+                except Exception:
+                    logger.exception("alert %s provider failed; continuing without visual analysis", job.alert_id)
+                    call = {**disabled_call(self.config.llm.model), "error_code": "VLM_PROVIDER_ERROR"}
             else:
                 call = disabled_call(self.config.llm.model)
             session = self.session_factory()
@@ -235,18 +241,42 @@ class AlertPipeline:
                     job.analysis["cache_note"] = call["cache_note"]
                     job.analysis["synthetic_response"] = bool(call.get("synthetic"))
                 payload = write_analysis(session, job.alert_id, job.analysis)
+                simulated = self._record_research_simulation(session, job)
+                if simulated:
+                    session.commit()
             finally:
                 session.close()
             self.events.publish(payload)
+            if simulated:
+                self.events.publish(simulated)
         finally:
             job.analysis_ready.set()
 
+    def _record_research_simulation(self, session, job: ConfirmedJob) -> dict | None:
+        position = job.position or {}
+        if not self.config.research.simulate_response or position.get("coordinate_frame") != "research_board":
+            return None
+        xyz = position.get("xyz") or []
+        valid_point = (
+            position.get("status") == "ESTIMATED" and len(xyz) == 3
+            and all(math.isfinite(item) for item in xyz)
+            and all(0 <= item <= 2.5 for item in xyz[:2])
+        )
+        valid_review = self.config.llm.enabled and (job.analysis or {}).get("status") == "SUCCEEDED"
+        proposed = valid_point and valid_review and job.alert_type == "FIRE"
+        return record_event(
+            session, room_id=job.room_id, alert_id=job.alert_id, kind="RESEARCH_SIMULATION",
+            detail={
+                "phase": "仅软件模拟",
+                "message": "已演示研判后的联动请求；未连接执行器" if proposed
+                           else "未演示联动：需要场内有效明火定位和成功研判",
+                "proposed": proposed,
+            },
+        )
+
     def _sms_job(self, job: ConfirmedJob) -> None:
-        if not job.analysis_ready.wait(30):
-            raise TimeoutError("analysis did not finish within 30s")
-        if job.analysis is None:
-            raise RuntimeError("analysis is missing")
-        texts = job.analysis["texts"]
+        # An initial notice must not wait for optional analysis or prescribe a response.
+        level = "明火告警" if job.alert_type == "FIRE" else "烟雾告警"
         session = self.session_factory()
         try:
             payload = notify_room(
@@ -254,9 +284,9 @@ class AlertPipeline:
                 self.sms,
                 alert_id=job.alert_id,
                 room_id=job.room_id,
-                room_name=texts["sms_location"],
-                level=texts["sms_level"],
-                method=texts["sms_method"],
+                room_name=job.room_name,
+                level=level,
+                method="请按预案核实并处置",
                 when=job.started_at,
             )
         finally:
@@ -267,14 +297,21 @@ class AlertPipeline:
     def _pump_job(self, job: ConfirmedJob) -> None:
         if self.pump is None or not job.pump_observations:
             return
+        if any(item.get("coordinate_frame") == "research_board" for item in job.calibrations.values()):
+            # Never send a research-board observation to an actuator, even when localization fails.
+            return
         if not job.position_ready.wait(30):
-            raise TimeoutError("localization did not finish within 30s")
+            logger.warning("alert %s suppression skipped: localization timeout", job.alert_id)
+            return
         analysis = None
         require_vlm = self.pump.config.require_vlm
         if require_vlm:
             if not job.analysis_ready.wait(30):
-                raise TimeoutError("vision did not finish within 30s")
+                logger.warning("alert %s suppression skipped: analysis timeout", job.alert_id)
+                return
             analysis = job.analysis
+            if not analysis or analysis.get("status") != "SUCCEEDED":
+                return
         elif job.analysis_ready.is_set():
             analysis = job.analysis
         self.suppression.handle(job, analysis)

@@ -172,6 +172,10 @@ class SuppressionSettings(_Strict):
     person_weights: str = ""
 
 
+class ResearchSettings(_Strict):
+    simulate_response: bool = False
+
+
 class DemoSettings(_Strict):
     enabled: bool = False
     pack: str = "data/demo/synthetic-classroom"
@@ -197,6 +201,7 @@ class AppConfig(_Strict):
     health: HealthSettings
     suppression: SuppressionSettings = Field(default_factory=SuppressionSettings)
     demo: DemoSettings = Field(default_factory=DemoSettings)
+    research: ResearchSettings = Field(default_factory=ResearchSettings)
     timezone: str
 
 

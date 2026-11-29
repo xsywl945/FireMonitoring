@@ -269,7 +269,7 @@ class DetectionWorker:
         self.pipeline.submit(job)
         self.clips.schedule(job, captures)
 
-    def latest_png(self, camera_id: int) -> bytes:
+    def latest_png(self, camera_id: int, *, max_age_seconds: float | None = None) -> bytes:
         import cv2
 
         capture = self._captures.get(camera_id)
@@ -278,6 +278,8 @@ class DetectionWorker:
         frame = capture.buffer.snapshot()
         if frame is None:
             raise RuntimeError("没有画面")
+        if max_age_seconds is not None and (datetime.now(UTC) - frame.captured_at).total_seconds() > max_age_seconds:
+            raise RuntimeError("画面已过期")
         ok, encoded = cv2.imencode(".png", frame.image)
         if not ok:
             raise RuntimeError("png encode failed")
