@@ -1,3 +1,4 @@
+import logging
 import os
 import sys
 from pathlib import Path
@@ -13,6 +14,8 @@ def main() -> None:
     path = Path(sys.argv[1] if len(sys.argv) > 1 else "config.json")
     if not path.is_file():
         raise SystemExit(f"缺少配置文件：{path}")
+    logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    logging.getLogger("fire_monitoring.alerts").setLevel(logging.INFO)
     config = load_config(path)
     app = create_app(config, config_path=path)
     static = os.environ.get("FIRE_WEB_DIST", "")

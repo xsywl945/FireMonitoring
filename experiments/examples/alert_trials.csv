@@ -1,0 +1,5 @@
+trial_id,source_trial_id,condition,clock,label,alert_class,alert_id,localization_status,onset_s,detect_s,confirm_s,alert_s,localize_s,end_s
+example-1,synthetic-a,example-four-camera,replay,FIRE,FIRE,41,ESTIMATED,1,1.2,1.4,1.5,1.8,4
+example-2,synthetic-b,example-four-camera,replay,SMOKE,SMOKE,42,NOT_APPLICABLE,1,1.3,1.7,1.9,,4
+example-3,synthetic-c,example-four-camera,replay,FIRE,NONE,,NOT_APPLICABLE,1,1.6,,,,4
+example-4,synthetic-d,example-four-camera,replay,NEGATIVE,NONE,,NOT_APPLICABLE,,,,,,4
