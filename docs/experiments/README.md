@@ -8,6 +8,21 @@
 
 ## 定位误差
 
+### 无火标靶：从原始画面生成轮次 CSV
+
+1. 在同一次共享板标定中保存每台相机的标定 JSON。可在本机用管理员会话读取 `GET /api/v1/cameras`，按相机的数据库 `id` 分开保存各记录的 `calibration` 对象，不把账号、令牌、设备地址或整份配置存入数据包。同一数据包的各标定文件必须来自**同一次**标定；换板位置或移动相机后，用新 `setup_id` 和新数据包。
+2. 独立量出标靶在板坐标系中的 XYZ（米）。标靶保持静止，逐台确认屏幕画面是相应的 A–D 实况且已更新，用管理员接口 `GET /api/v1/cameras/{id}/frame` 保存原始 PNG。记录保存时间及新鲜度确认，时间使用带时区的 ISO 格式。该接口给的是缓存中的最新帧，HTTP 成功不证明确实更新；不要把记录时间写成曝光时间。不要用缩放截图、给图片加旋转或按求解结果修正标注。用原图像素识别同一个点，不可见标 `null`，没有原图的相机不填该 `marks` 项；两种情况都保留原计划的相机组。
+3. 复制 [数据包结构示例](../../experiments/examples/surveyed_targets.json)，替换示例坐标和文件名。路径相对于 JSON 所在目录；`landmark_sigma_px` 用系统标定配置，`mark_sigma_px` 是人工标注的像素标准差假设，开跑前固定并留档。对同一次观测可以预先指定二路与四路方案，不按看到结果后最好的机位挑组。手工标记和测量真值分开记录；真值只进入 CSV，不进入求解器。
+
+```bash
+python -m experiments.surveyed_targets --bundle field/survey.json --out field/attempts.csv
+python -m experiments.localization_error --attempts field/attempts.csv --out field/report
+```
+
+用项目装好的 Python 环境运行。工具复用正式几何求解器，不调用 YOLO、LLM 或任何硬件模块。缺少足够观测时保留失败轮次；尺寸不符或读图有问题的相机不参与，排除原因输出到终端（建议将标准错误也留存）。CSV 已存在时不覆盖。它不替代 live detector 试验，也不把离线处理时间计入实时告警延迟。保留原图、标定、测量记录和命令输出于本机。
+
+### 汇总轮次
+
 现场验收用一轮一行的原始记录表，包括未告警、不可定位或超时的轮次。[格式示例 CSV](../../experiments/examples/localization_attempts.csv) 是虚构示例，复制表头后填实际数据，不把示例当实测。
 
 ```bash
