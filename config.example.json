@@ -104,7 +104,8 @@
     ]
   },
   "cameras": {
-    "default_fps": 15
+    "default_fps": 15,
+    "usb_capture_modes": {}
   },
   "suppression": {
     "pending_seconds": 3,

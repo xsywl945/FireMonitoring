@@ -1,6 +1,18 @@
+param([string]$Device)
+
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 $ffmpeg = Assert-Command -Name 'ffmpeg'
+# The DirectShow listing commands write normal results to stderr and may exit nonzero.
+$ErrorActionPreference = 'Continue'
+$PSNativeCommandUseErrorActionPreference = $false
+if ($Device) {
+    # FFmpeg lists capabilities to stderr and then exits without opening a stream.
+    $modes = & $ffmpeg -hide_banner -f dshow -list_options true -i "video=$Device" 2>&1
+    $modes | ForEach-Object { "$_" }
+    return
+}
+
 Write-Host 'DirectShow video devices:' -ForegroundColor Cyan
 
 $output = & $ffmpeg -hide_banner -list_devices true -f dshow -i dummy 2>&1

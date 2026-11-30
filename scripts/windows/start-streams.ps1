@@ -18,15 +18,15 @@ foreach ($job in @($spec.usb)) {
     if (-not $job) { continue }
     $arguments = @(
         '-hide_banner', '-loglevel', 'warning',
-        '-f', 'dshow', '-rtbufsize', '256M',
-        '-framerate', "$($job.fps)",
+        '-f', 'dshow', '-rtbufsize', '256M'
+    ) + @($job.capture_args) + @(
         '-i', "video=`"$($job.device)`"",
         '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency',
         '-pix_fmt', 'yuv420p', '-g', "$($job.fps)",
         '-f', 'rtsp', '-rtsp_transport', 'tcp', $job.url
     )
     Start-ManagedProcess -Name "ffmpeg-$($job.stream_key)" -FilePath $cfg.mediamtx.ffmpeg_path -ArgumentList $arguments -WorkingDirectory $WorkspaceRoot
-    Write-Host "USB $($job.device) -> $($job.url)"
+    Write-Host "USB process started: $($job.stream_key) ($($job.capture_args -join ' ')); verify live frames at $($job.url)"
 }
 
 Write-Host "MediaMTX 配置：$($spec.config_path)" -ForegroundColor Green

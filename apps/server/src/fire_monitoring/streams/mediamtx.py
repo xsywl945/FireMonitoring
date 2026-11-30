@@ -66,6 +66,30 @@ def render_mediamtx(config: AppConfig, cameras: list[Camera]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def plan_usb_streams(config: AppConfig, cameras: list[Camera]) -> list[dict]:
+    jobs = []
+    for camera in cameras:
+        if camera.source_type != "USB":
+            continue
+        mode = config.cameras.usb_capture_modes.get(camera.stream_key)
+        fps = mode.fps if mode else max(1, round(camera.target_fps))
+        args = ["-framerate", f"{fps:g}"]
+        if mode and mode.video_size:
+            args.extend(["-video_size", mode.video_size])
+        if mode and mode.codec:
+            args.extend(["-c:v", mode.codec])
+        if mode and mode.pixel_format:
+            args.extend(["-pixel_format", mode.pixel_format])
+        jobs.append({
+            "stream_key": camera.stream_key,
+            "device": camera.source_uri,
+            "fps": max(1, round(fps)),
+            "capture_args": args,
+            "url": f"{config.mediamtx.rtsp_base.rstrip('/')}/{camera.stream_key}",
+        })
+    return jobs
+
+
 def main() -> None:
     from pathlib import Path
 
@@ -79,14 +103,4 @@ def main() -> None:
     path = Path(config.mediamtx.config_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-    usb = [
-        {
-            "stream_key": camera.stream_key,
-            "device": camera.source_uri,
-            "fps": max(1, int(round(camera.target_fps))),
-            "url": f"{config.mediamtx.rtsp_base.rstrip('/')}/{camera.stream_key}",
-        }
-        for camera in cameras
-        if camera.source_type == "USB"
-    ]
-    print(json.dumps({"config_path": str(path), "usb": usb}, ensure_ascii=False), flush=True)
+    print(json.dumps({"config_path": str(path), "usb": plan_usb_streams(config, cameras)}, ensure_ascii=False), flush=True)

@@ -141,8 +141,22 @@ class AuthSettings(_Strict):
     users: list[AuthUser] = Field(min_length=1)
 
 
+class UsbCaptureMode(_Strict):
+    fps: float = Field(ge=1, le=120)
+    video_size: str | None = Field(default=None, pattern=r"^[1-9][0-9]{0,3}x[1-9][0-9]{0,3}$")
+    codec: Literal["mjpeg"] | None = None
+    pixel_format: Literal["yuyv422", "uyvy422", "nv12"] | None = None
+
+    @model_validator(mode="after")
+    def distinct_input_modes(self) -> Self:
+        if self.codec and self.pixel_format:
+            raise ValueError("usb capture codec and raw pixel_format are mutually exclusive")
+        return self
+
+
 class CameraDefaults(_Strict):
     default_fps: float = Field(gt=0, le=60)
+    usb_capture_modes: dict[str, UsbCaptureMode] = Field(default_factory=dict)
 
 
 class HealthSettings(_Strict):
