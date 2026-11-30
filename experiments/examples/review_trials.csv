@@ -1,0 +1,7 @@
+trial_id,alert_id,evidence_id,provider,model,prompt_version,review_status,review_label,alert_to_review_s
+example-1,41,fake-a,fixture,not-a-model,draft-v1,SUCCEEDED,FIRE,1.25
+example-2,42,fake-b,fixture,not-a-model,draft-v1,SUCCEEDED,UNKNOWN,1.7
+example-5,43,fake-e,fixture,not-a-model,draft-v1,SUCCEEDED,EXPLICIT_BENIGN,1.2
+example-6,44,fake-f,fixture,not-a-model,draft-v1,SUCCEEDED,SMOKE,2.2
+example-7,45,fake-g,fixture,not-a-model,draft-v1,TIMEOUT,,4.5
+example-8,46,,,,,NOT_RUN,,
