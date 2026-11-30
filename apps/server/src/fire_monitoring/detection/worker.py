@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from ..alerts.pipeline import AlertPipeline, ConfirmedJob
 from ..calibration.health import assess_frame
-from ..detection.capture import CameraCapture
+from ..detection.capture import CameraCapture, CapturedFrame
 from ..detection.clips import ClipRecorder
 from ..detection.health import FaultTracker
 from ..detection.ingest import DetectionHit, DetectionState, consume_frame
@@ -107,6 +107,7 @@ class DetectionWorker:
         self._assignments: list[Assignment] = []
         self._captures: dict[int, CameraCapture] = {}
         self._previous_gray: dict[int, object] = {}
+        self._last_processed: dict[int, CapturedFrame] = {}
         self._next_due: dict[int, float] = {}
         self._loaded_at = 0.0
         self._localization_pending: dict[int, list[FlameObservationWindow]] = {}
@@ -127,6 +128,7 @@ class DetectionWorker:
         for capture in self._captures.values():
             capture.stop()
         self._captures.clear()
+        self._last_processed.clear()
         self.clips.stop()
         self.pipeline.stop()
 
@@ -151,48 +153,60 @@ class DetectionWorker:
             if now - self._loaded_at >= 2:
                 self._reload()
                 self._loaded_at = now
-            due = []
-            for assignment in due_cameras(self._assignments, now, self._next_due):
-                capture = self._captures.get(assignment.camera_id)
-                frame = None if capture is None else capture.buffer.snapshot()
-                if frame is None:
-                    self._mark_offline(assignment.camera_id)
-                    self._record_faults(self.faults.update(assignment.camera_id, "offline", now))
-                    self._next_due[assignment.camera_id] = now + min(0.2, 1 / assignment.target_fps)
-                    continue
-                due.append((assignment, frame))
-                self._next_due[assignment.camera_id] = now + 1 / assignment.target_fps
-            if due:
-                batches = self.detector.detect([frame.image for _assignment, frame in due])
-                for (assignment, frame), detections in zip(due, batches, strict=True):
-                    hits = [
-                        DetectionHit(item.class_name, item.confidence, tuple(item.bbox_xyxy))
-                        for item in detections
-                    ]
-                    snapshot = consume_frame(
-                        room_id=assignment.room_id,
-                        camera_id=assignment.camera_id,
-                        bound_camera_ids=assignment.bound_camera_ids,
-                        detections=hits,
-                        jpeg=frame.jpeg,
-                        width=frame.width,
-                        height=frame.height,
-                        timestamp=frame.captured_at,
-                        state=self.state,
-                        config=self.config,
-                        on_alert=lambda draft: self._on_alert(draft, frame.captured_at),
-                    )
-                    status, gray = assess_frame(
-                        self._previous_gray.get(assignment.camera_id),
-                        frame.image,
-                    )
-                    self._previous_gray[assignment.camera_id] = gray
-                    snapshot["health"] = status
-                    self.live.update(assignment.camera_id, snapshot)
-                    self._record_faults(self.faults.update(assignment.camera_id, status, now))
-            else:
+            if not self._poll_frames(now):
                 self._stop.wait(0.01)
             self._refresh_localization_windows()
+
+    def _poll_frames(self, now: float) -> bool:
+        due = []
+        for assignment in due_cameras(self._assignments, now, self._next_due):
+            camera_id = assignment.camera_id
+            capture = self._captures.get(camera_id)
+            frame = None if capture is None else capture.buffer.snapshot()
+            if frame is None:
+                self._mark_offline(camera_id)
+                self._record_faults(self.faults.update(camera_id, "offline", now))
+                self._next_due[camera_id] = now + min(0.2, 1 / assignment.target_fps)
+                continue
+            self._next_due[camera_id] = now + 1 / assignment.target_fps
+            if frame is self._last_processed.get(camera_id):
+                # A polling tick is not a new detection; still track a stalled stream.
+                faults = self.faults.update(camera_id, "frozen", now)
+                if faults:
+                    snapshot = self.live.get(camera_id)
+                    snapshot["health"] = "frozen"
+                    self.live.update(camera_id, snapshot)
+                    self._record_faults(faults)
+                continue
+            self._last_processed[camera_id] = frame
+            due.append((assignment, frame))
+        if not due:
+            return False
+        batches = self.detector.detect([frame.image for _assignment, frame in due])
+        for (assignment, frame), detections in zip(due, batches, strict=True):
+            hits = [
+                DetectionHit(item.class_name, item.confidence, tuple(item.bbox_xyxy))
+                for item in detections
+            ]
+            snapshot = consume_frame(
+                room_id=assignment.room_id,
+                camera_id=assignment.camera_id,
+                bound_camera_ids=assignment.bound_camera_ids,
+                detections=hits,
+                jpeg=frame.jpeg,
+                width=frame.width,
+                height=frame.height,
+                timestamp=frame.captured_at,
+                state=self.state,
+                config=self.config,
+                on_alert=lambda draft: self._on_alert(draft, frame.captured_at),
+            )
+            status, gray = assess_frame(self._previous_gray.get(assignment.camera_id), frame.image)
+            self._previous_gray[assignment.camera_id] = gray
+            snapshot["health"] = status
+            self.live.update(assignment.camera_id, snapshot)
+            self._record_faults(self.faults.update(assignment.camera_id, status, now))
+        return True
 
     def _refresh_localization_windows(self) -> None:
         for room_id, pending in list(self._localization_pending.items()):
@@ -241,6 +255,8 @@ class DetectionWorker:
             if camera_id not in wanted:
                 self._captures.pop(camera_id).stop()
                 self._previous_gray.pop(camera_id, None)
+                self._last_processed.pop(camera_id, None)
+                self._next_due.pop(camera_id, None)
         for camera_id, assignment in wanted.items():
             if camera_id not in self._captures:
                 capture = CameraCapture(assignment, self._open_capture, self._fatal)
