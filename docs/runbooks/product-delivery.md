@@ -43,3 +43,25 @@
 2. 用已有 Python 3.11–3.13 在新目录执行 `py -3.12 scripts/windows/field_profile.py prepare --model '你本机的完整 best.pt 路径'`。默认预检 23306 至 23315，失败可用 `--base-port` 指定另一段。命令拒绝覆盖已存在的配置。它不复制或上传权重，生成本机随机账号口令和独立 Compose 项目，LLM、短信、水泵、控制面板及回放均关闭。
 3. 运行 `scripts/windows/install.ps1` 安装或复用依赖，执行 `py -3.12 scripts/windows/field_profile.py check`。预检检查展开后的 Compose 配置：只许独立项目名、独立网桥、只监听本机的对应端口、项目专属 MySQL/MinIO 卷。旧版默认的 `D:/FireMonitoringData` 不应出现在最终挂载中。不把展开配置或本地配置发给别人，其中含密钥。
 4. 运行 `scripts/windows/start.ps1`，初始密码从新目录 `config.json` 本机读取。加入四路并核对实体编号后再标定。先运行 `scripts/windows/stop.ps1` 才重新启动；它只关闭此联调项目及新目录登记的应用进程，保留联调数据，不删除卷。如果相机输出分辨率变化，该路从空间计算排除，日志会指出需要重标的相机，基础告警仍保留。
+
+### 推理预检
+
+安装完、接摄像头前，在新目录运行：
+
+```powershell
+nvidia-smi
+.\.venv\Scripts\python.exe -m fire_monitoring.detection.preflight
+.\.venv\Scripts\python.exe -m fire_monitoring.detection.preflight --batch-size 4
+```
+
+隔离联调启动脚本也会先做单张检查。它读取本机受信任的 `best.pt`，在配置的 CUDA 设备上实际运行 FP16 张量和与实时检测相同的 YOLO 推理；空检测框也是合法结果。检查没有打开摄像头、启动 Docker 或触发输出。保存通过时的版本信息用于实测记录；这不是速度、准确率或实况持续运行测试。若设备不是 CUDA，明确使用 `model.device = "cpu"`；只需要诊断时可加 `--cpu-only`，它不会写回配置或使之后的启动自动切 CPU。
+
+能运行的 PyTorch 环境不必重装。如果确认新虚拟环境装了 CPU 版、CUDA/PyTorch 版本不匹配，或缺少适用于 GPU 的构建，先检查 NVIDIA 驱动。对于带 RTX 50 系列的 Windows x64，仓库训练交接中的 Python 3.12、Torch 2.8.0+cu128 是可回退重现的基线，**只在此项目的新虚拟环境**尝试：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install torch==2.8.0+cu128 torchvision==0.23.0+cu128 --index-url https://download.pytorch.org/whl/cu128
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m fire_monitoring.detection.preflight
+```
+
+参见[训练交接](../training/yolo26s-handoff-2026-11-08.md)、[PyTorch 配套版本](https://pytorch.org/get-started/previous-versions/#v280)及[Blackwell 支持说明](https://pytorch.org/blog/pytorch-2-7/)。不要为了通过预检升级系统或改动旧项目。包下载失败、GPU 驱动不合适、设备不可见或推理失败应分开记录。

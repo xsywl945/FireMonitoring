@@ -62,6 +62,8 @@ Assert-Stopped 'web'
 $cfg = Get-Content -LiteralPath $configPath -Raw -Encoding utf8 | ConvertFrom-Json
 $fieldProfile = Join-Path $RuntimeRoot 'field-profile.json'
 if (Test-Path -LiteralPath $fieldProfile) {
+    & $python -m fire_monitoring.detection.preflight --config $configPath
+    if ($LASTEXITCODE -ne 0) { throw '模型预检失败；没有启动联调容器或摄像头。请按产品联调手册排查。' }
     & $python (Join-Path $PSScriptRoot 'field_profile.py') up
     if ($LASTEXITCODE -ne 0) { throw '隔离联调环境未启动。不会回退到默认 Compose 项目。' }
     Wait-Port $cfg.database.port 'MySQL (field)'

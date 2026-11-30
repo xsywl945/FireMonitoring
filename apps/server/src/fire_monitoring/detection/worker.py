@@ -15,6 +15,7 @@ from ..detection.capture import CameraCapture
 from ..detection.clips import ClipRecorder
 from ..detection.health import FaultTracker
 from ..detection.ingest import DetectionHit, DetectionState, consume_frame
+from ..detection.model import build_detector
 from ..localization.window import FlameObservationWindow
 from ..models import Camera, DeviceEvent, Room, RoomCamera
 
@@ -112,18 +113,7 @@ class DetectionWorker:
 
     def start(self) -> None:
         if self.detector is None:
-            from fire_monitoring_inference.detectors.ultralytics_adapter import UltralyticsDetector
-
-            device = self.config.model.device
-            resolved = int(device) if device.isdigit() else device
-            self.detector = UltralyticsDetector(
-                self.config.model.path,
-                model_version=self.config.model.version,
-                imgsz=self.config.model.imgsz,
-                confidence=min(self.config.model.thresholds.fire, self.config.model.thresholds.smoke),
-                device=resolved,
-                half=resolved != "cpu",
-            )
+            self.detector = build_detector(self.config.model)
         self.pipeline.start()
         self._thread = threading.Thread(target=self._guard, name="detection", daemon=True)
         self._thread.start()
